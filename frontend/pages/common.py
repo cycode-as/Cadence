@@ -28,8 +28,76 @@ ROLE_DASHBOARD_MAP = {
 }
 IST_ZONE = ZoneInfo("Asia/Kolkata")
 
+# Route access control: maps route patterns to allowed roles
+ROUTE_ACCESS = {
+    # Public routes
+    "/": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/login": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/mfa/verify": ["ANO", "CO"],
+    "/mfa/setup": ["ANO", "CO"],
+    "/exam-resources": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/errors/*": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    
+    # Dashboards
+    "/dashboard": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/dashboard/cadet": ["CADET"],
+    "/dashboard/leader": ["CADET_LEADER"],
+    "/dashboard/juo": ["JUO"],
+    "/dashboard/ano": ["ANO"],
+    "/dashboard/co": ["CO"],
+    
+    # Attendance
+    "/attendance/sheet/*": ["CADET_LEADER", "JUO", "ANO"],
+    "/attendance/review": ["CADET_LEADER", "JUO", "ANO"],
+    "/attendance/history": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    
+    # Leave
+    "/leave/apply": ["CADET"],
+    "/leave/*": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/leave": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    
+    # Notices
+    "/notices": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/notices/new": ["JUO", "ANO", "CO"],
+    
+    # Reports
+    "/reports": ["JUO", "ANO", "CO"],
+    
+    # Admin
+    "/admin/*": ["ANO", "CO"],
+    "/change-password": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    
+    # Dev routes
+    "/dev/*": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+}
 
-def format_ist(value: str | None) -> str:
+
+def check_role_access(path: str, role: str) -> bool:
+    """Check if the given role is allowed to access the path."""
+    # Try exact match first
+    if path in ROUTE_ACCESS:
+        return role in ROUTE_ACCESS[path]
+    
+    # Try wildcard matches
+    for pattern, allowed_roles in ROUTE_ACCESS.items():
+        if "*" in pattern:
+            prefix = pattern.replace("/*", "")
+            if path.startswith(prefix):
+                return role in allowed_roles
+    
+    # Default deny for unspecified routes
+    return False
+
+
+def require_role(request: Request, allowed_roles: list[str]) -> HTMLResponse | None:
+    """Return 403 page if current role is not in allowed_roles, else None."""
+    _, role, _ = build_base_context(request)
+    if role not in allowed_roles:
+        return render_page(request, "errors/403.html", "errors/403.json", status_code=403)
+    return None
+
+
+def format_ist(value: str | None, fmt: str = "%d %b %Y, %I:%M %p IST") -> str:
     """Convert an ISO-8601 UTC timestamp string to IST display format."""
     if not value:
         return "—"
@@ -39,9 +107,10 @@ def format_ist(value: str | None) -> str:
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         ist_dt = dt.astimezone(IST_ZONE)
-        return ist_dt.strftime("%d %b %Y, %I:%M %p IST")
-    except ValueError:
-        return value
+        return ist_dt.strftime(fmt)
+    except (ValueError, AttributeError):
+        return str(value) if value else "—"
+
 
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -110,7 +179,7 @@ def render_page(
         ctx.update(load_fixture(fixture_name))
     if extra:
         ctx.update(extra)
-    response = templates.TemplateResponse(template_name, ctx, status_code=status_code)
+    response = templates.TemplateResponse(request=request, name=template_name, context=ctx, status_code=status_code)
     if should_persist:
         response.set_cookie("dev_role", role, httponly=False, samesite="lax")
     return response

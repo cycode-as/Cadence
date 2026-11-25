@@ -1,4 +1,4 @@
-﻿{
+{
   "user": {"id": "u-co", "full_name": "Col. Rajesh Nair", "role": "CO", "rank": "OFFICER", "scope_type": "BATTALION", "scope_name": "1st Battalion Delhi"},
   "nav_items": [{"label": "Dashboard", "href": "/dashboard"}, {"label": "Admin", "href": "/admin/audit", "active": true}],
   "csrf_token": "dev-csrf-token",

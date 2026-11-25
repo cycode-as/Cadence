@@ -2,7 +2,7 @@
 {% from "components/chart_card.html" import render_chart_card %}
 {% from "components/empty_state.html" import render_empty %}
 
-{% block title %}Cadet Leader Dashboard — CADENCE{% endblock %}
+{% block title %}Cadet Leader Dashboard â€” CADENCE{% endblock %}
 
 {% block content %}
 <div class="space-y-6">
@@ -25,7 +25,7 @@
       {{ render_chart_card(
         chart_id="leader-squad-attendance",
         title="Squad Attendance by Parade",
-        subtitle="Present vs Absent/Leave counts for {{ squad.name }}",
+        subtitle=(("Present vs Absent/Leave counts for " + squad.name) if squad else "Present vs Absent/Leave counts"),
         chart_config=charts.squad_attendance
       ) }}
     </div>

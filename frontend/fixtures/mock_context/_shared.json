@@ -27,7 +27,7 @@
         "role": "CADET_LEADER",
         "rank": "SGT",
         "scope_type": "SQUAD",
-        "scope_name": "Alpha Coy — Squad 1"
+        "scope_name": "Alpha Coy Ã¢â‚¬ Squad 1"
       },
       "bell": { "unread_notices": 1, "pending_actions": 3 },
       "nav_items": [
@@ -107,7 +107,7 @@
         "id": null,
         "full_name": "Guest Visitor",
         "role": "GUEST",
-        "rank": "NONE",
+        "rank": "CADET",
         "scope_type": "PUBLIC",
         "scope_name": "Public Portal"
       },

@@ -1,4 +1,4 @@
-﻿{
+{
   "user": {"id": "u-leader", "full_name": "Cpl. Anjali Patel", "role": "CADET_LEADER", "rank": "CPL", "scope_type": "SQUAD", "scope_name": "Alpha Squad 1"},
   "nav_items": [{"label": "Dashboard", "href": "/dashboard"}, {"label": "Leave", "href": "/leave", "active": true}],
   "csrf_token": "dev-csrf-token",

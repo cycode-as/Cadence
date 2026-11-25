@@ -1,14 +1,14 @@
 {
   "squad": {
     "id": "66666666-6666-4666-8666-666666666601",
-    "name": "Alpha Coy — Squad 1",
+    "name": "Alpha Coy ” Squad 1",
     "company_name": "Alpha Company",
     "strength": 18
   },
   "pending_sheets": [
     {
       "id": "77777777-7777-4777-8777-777777777701",
-      "parade_title": "Sunday Drill — 22 Nov",
+      "parade_title": "Sunday Drill ” 22 Nov",
       "parade_at": "2026-11-22T01:30:00Z",
       "status": "DRAFT",
       "allowed_actions": ["OPEN", "MARK", "SUBMIT"]
@@ -55,7 +55,7 @@
     {
       "label": "Squad Strength",
       "value": "18",
-      "subtitle": "Alpha Coy — Squad 1",
+      "subtitle": "Alpha Coy ” Squad 1",
       "badge_text": "Active",
       "badge_variant": "badge-khaki",
       "accent": "navy"

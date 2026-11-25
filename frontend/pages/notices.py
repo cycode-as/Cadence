@@ -7,8 +7,14 @@ router = APIRouter()
 
 @router.get("/notices", response_class=HTMLResponse)
 def notices_inbox(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['CADET', 'CADET_LEADER', 'JUO', 'ANO', 'CO'])
+    if guard:
+        return guard
     return render_page(request, "notices/inbox.html", "notices/inbox.json")
 
 @router.get("/notices/new", response_class=HTMLResponse)
 def notices_create(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['JUO', 'ANO', 'CO'])
+    if guard:
+        return guard
     return render_page(request, "notices/create.html", "notices/create.json")

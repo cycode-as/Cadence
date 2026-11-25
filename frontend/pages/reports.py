@@ -7,4 +7,7 @@ router = APIRouter()
 
 @router.get("/reports", response_class=HTMLResponse)
 def reports_index(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['JUO', 'ANO', 'CO'])
+    if guard:
+        return guard
     return render_page(request, "reports/index.html", "reports/index.json")

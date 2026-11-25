@@ -1,4 +1,4 @@
-﻿{
+{
   "user": {"id": "u-leader-1", "full_name": "Cpl. Ravi Kumar", "role": "CADET_LEADER", "rank": "CPL", "scope_type": "SQUAD", "scope_name": "Alpha Squad 1"},
   "nav_items": [{"label": "Dashboard", "href": "/dashboard"}, {"label": "Attendance", "href": "/attendance/review", "active": true}],
   "csrf_token": "dev-csrf-token-12345",

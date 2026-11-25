@@ -10,7 +10,7 @@
     {
       "id": "77777777-7777-4777-8777-777777777703",
       "squad_name": "Squad 1 (Sgt. Vikram Singh)",
-      "parade_title": "Sunday Drill — 22 Nov",
+      "parade_title": "Sunday Drill ” 22 Nov",
       "submitted_at": "2026-11-22T04:15:00Z",
       "status": "SUBMITTED",
       "allowed_actions": ["OPEN", "REVIEW"]
@@ -18,7 +18,7 @@
     {
       "id": "77777777-7777-4777-8777-777777777704",
       "squad_name": "Squad 2 (Cpl. Kavya Rao)",
-      "parade_title": "Sunday Drill — 22 Nov",
+      "parade_title": "Sunday Drill ” 22 Nov",
       "submitted_at": "2026-11-22T04:40:00Z",
       "status": "SUBMITTED",
       "allowed_actions": ["OPEN", "REVIEW"]

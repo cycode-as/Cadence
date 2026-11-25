@@ -9,7 +9,7 @@ from frontend.pages.common import (
     ROLE_DASHBOARD_MAP,
     build_base_context,
     render_page,
-)
+    require_role)
 
 router = APIRouter()
 
@@ -36,26 +36,41 @@ def dashboard_redirect(request: Request) -> RedirectResponse:
 
 @router.get("/dashboard/cadet", response_class=HTMLResponse)
 def dashboard_cadet(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['CADET'])
+    if guard:
+        return guard
     return render_page(request, "dashboards/cadet.html", "dashboards/cadet.json")
 
 
 @router.get("/dashboard/leader", response_class=HTMLResponse)
 def dashboard_leader(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['CADET_LEADER'])
+    if guard:
+        return guard
     return render_page(request, "dashboards/cadet_leader.html", "dashboards/cadet_leader.json")
 
 
 @router.get("/dashboard/juo", response_class=HTMLResponse)
 def dashboard_juo(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['JUO'])
+    if guard:
+        return guard
     return render_page(request, "dashboards/juo.html", "dashboards/juo.json")
 
 
 @router.get("/dashboard/ano", response_class=HTMLResponse)
 def dashboard_ano(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['ANO'])
+    if guard:
+        return guard
     return render_page(request, "dashboards/ano.html", "dashboards/ano.json")
 
 
 @router.get("/dashboard/co", response_class=HTMLResponse)
 def dashboard_co(request: Request) -> HTMLResponse:
+    guard = require_role(request, ['CO'])
+    if guard:
+        return guard
     return render_page(request, "dashboards/co.html", "dashboards/co.json")
 
 

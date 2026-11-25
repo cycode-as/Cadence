@@ -1,4 +1,4 @@
-﻿{
+{
   "user": {"id": "u-juo", "full_name": "JUO Vikram Reddy", "role": "JUO", "rank": "JUO", "scope_type": "COMPANY", "scope_name": "Alpha Company"},
   "nav_items": [{"label": "Dashboard", "href": "/dashboard"}, {"label": "Attendance", "href": "/attendance/sheet/test-456?view=approval", "active": true}],
   "csrf_token": "dev-csrf-token",
