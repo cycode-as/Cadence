@@ -1,0 +1,34 @@
+﻿{
+  "camp": {
+    "id": "atc-2026-dehradun",
+    "name": "Annual Training Camp 2026",
+    "type": "ATC",
+    "start_date": "2026-12-15T06:00:00Z",
+    "end_date": "2026-12-24T18:00:00Z",
+    "reporting_time": "2026-12-15T08:00:00Z",
+    "duration_days": 10,
+    "venue_name": "Indian Military Academy, Dehradun",
+    "address": "Tons Road, Dehradun, Uttarakhand 248007",
+    "district": "Dehradun",
+    "state": "Uttarakhand",
+    "lat": 30.3387,
+    "lng": 77.9842,
+    "nearest_railway": "Dehradun Railway Station (8 km)",
+    "nearest_airport": "Jolly Grant Airport (35 km)",
+    "travel_notes": "Buses arranged from college campus. Reporting time 08:00 hrs on 15 Dec.",
+    "eligibility": "Minimum 75% attendance, B Certificate preferred",
+    "fee": 500,
+    "what_to_carry": ["Uniform complete (all parts)", "Toiletries and personal hygiene items", "Reusable water bottle", "Torch with extra batteries", "Notebook and pen", "Personal medicines (if any)", "Warm clothing for mornings"],
+    "contact_officer": "Lt. Meera Iyer",
+    "contact_phone": "+91-9876543210",
+    "status": "Upcoming",
+    "registered_count": 45,
+    "capacity": 60
+  },
+  "registrations": [
+    {"cadet_id": "usr-arjun-singh-2026-0142", "cadet_name": "Arjun Singh", "company": "Alpha Coy", "documents_complete": true, "documents_status": "Complete", "consent_received": true, "consent_status": "Approved", "status": "Confirmed"},
+    {"cadet_id": "usr-vikram-singh-2024-0089", "cadet_name": "Vikram Singh", "company": "Alpha Coy", "documents_complete": true, "documents_status": "Complete", "consent_received": true, "consent_status": "N/A (Adult)", "status": "Confirmed"},
+    {"cadet_id": "usr-kavya-singh-2025-0211", "cadet_name": "Kavya Singh", "company": "Bravo Coy", "documents_complete": false, "documents_status": "Pending", "consent_received": false, "consent_status": "Pending", "status": "Registered"}
+  ],
+  "allowed_actions": ["REGISTER"]
+}
