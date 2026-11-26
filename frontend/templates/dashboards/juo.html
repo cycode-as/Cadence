@@ -25,7 +25,7 @@
   {{ render_chart_card(
     chart_id="juo-company-by-squad",
     title="Company Attendance by Squad",
-    subtitle="Squad-wise attendance percentage across {{ company.name }}",
+    subtitle=("Squad-wise attendance percentage across " + company.name),
     chart_config=charts.company_by_squad
   ) }}
 

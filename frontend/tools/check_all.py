@@ -133,8 +133,16 @@ def check_routes():
                 # Check rendered output
                 if resp.status_code == 200 and 'text/html' in resp.headers.get('content-type', ''):
                     body = resp.text
+                    # Check for unrendered Jinja
                     if '{{' in body or '{%' in body:
                         fail("RENDER_JINJA", f"{path}?role={role} contains unrendered Jinja")
+                    # Check for undefined/None/NaN
+                    if 'undefined' in body or '>None<' in body or '>NaN<' in body or '[object Object]' in body:
+                        fail("RENDER_UNDEFINED", f"{path}?role={role} has undefined/None/NaN in output")
+                    # Check for mojibake
+                    if '??' in body or '??' in body or '??"' in body:
+                        fail("RENDER_MOJIBAKE", f"{path}?role={role} has encoding issues (mojibake)")
+                    # Check for error traces
                     if 'Traceback' in body or 'UndefinedError' in body:
                         fail("RENDER_ERROR", f"{path}?role={role} contains error traces")
                         
