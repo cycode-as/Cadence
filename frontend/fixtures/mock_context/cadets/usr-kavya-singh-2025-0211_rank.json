@@ -1,0 +1,44 @@
+﻿{
+  "cadet": {
+    "id": "usr-kavya-singh-2025-0211",
+    "cadet_no": "NCC-2025-0211",
+    "full_name": "Kavya Singh",
+    "rank": "LCPL"
+  },
+  "rank_tenure": {"months": 4},
+  "promotion_eligible": false,
+  "readiness": {
+    "met_count": 3,
+    "total_count": 5,
+    "rules": [
+      {"met": true, "description": "Minimum 80% attendance", "current_value": "88%"},
+      {"met": true, "description": "6 months in current rank", "current_value": "4 months - not yet"},
+      {"met": true, "description": "No pending discipline", "current_value": "Clean"},
+      {"met": false, "description": "Leadership training completed", "current_value": "Not enrolled"},
+      {"met": false, "description": "B Certificate obtained", "current_value": "Not attempted"}
+    ]
+  },
+  "rank_history": [
+    {
+      "action": "PROMOTED",
+      "from_rank": "CADET",
+      "to_rank": "LCPL",
+      "date": "2025-08-15T00:00:00Z",
+      "reason_category": "Merit",
+      "reason_text": "Excellent performance in drill and academics",
+      "by_officer": "Lt. Meera Iyer (ANO)"
+    },
+    {
+      "action": "ENROLLED",
+      "from_rank": null,
+      "to_rank": "CADET",
+      "date": "2024-07-10T00:00:00Z",
+      "reason_category": "Enrolment",
+      "reason_text": "Initial enrolment",
+      "by_officer": "Lt. Meera Iyer (ANO)"
+    }
+  ],
+  "allowed_promotions": ["CPL"],
+  "allowed_demotions": ["CADET"],
+  "allowed_actions": ["PROMOTE", "DEMOTE"]
+}

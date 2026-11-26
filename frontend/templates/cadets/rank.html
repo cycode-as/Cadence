@@ -1,0 +1,178 @@
+﻿{% extends "base.html" %}
+{% block title %}Rank Management - {{ cadet.full_name }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <div>
+      <div class="flex items-center gap-2 text-sm text-[var(--cadence-muted)] mb-2">
+        <a href="/cadets/{{ cadet.id }}" class="link">{{ cadet.full_name }}</a>
+        <span>›</span>
+        <span>Rank Management</span>
+      </div>
+      <h1 class="text-2xl font-bold">Rank History & Management</h1>
+    </div>
+    {% if "PROMOTE" in allowed_actions %}
+    <button class="btn btn-success" onclick="promote_modal.showModal()">Promote</button>
+    {% endif %}
+    {% if "DEMOTE" in allowed_actions %}
+    <button class="btn btn-error" onclick="demote_modal.showModal()">Demote</button>
+    {% endif %}
+  </div>
+  
+  <div class="cadence-card p-6">
+    <div class="flex items-center gap-4">
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Current Rank</div>
+        <span class="badge badge-lg badge-khaki text-lg px-4 py-3">{{ cadet.rank }}</span>
+      </div>
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Time in Rank</div>
+        <div class="font-semibold">{{ rank_tenure.months }} months</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Promotion Eligible</div>
+        <span class="badge {% if promotion_eligible %}badge-success{% else %}badge-warning{% endif %}">{{ "Yes" if promotion_eligible else "Not Yet" }}</span>
+      </div>
+    </div>
+  </div>
+  
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Promotion Readiness Checklist</h2>
+    <div class="mb-3">
+      <span class="text-sm">Meets <strong>{{ readiness.met_count }} of {{ readiness.total_count }}</strong> criteria</span>
+      <progress class="progress progress-success w-full mt-1" value="{{ readiness.met_count }}" max="{{ readiness.total_count }}"></progress>
+    </div>
+    <div class="space-y-2">
+      {% for rule in readiness.rules %}
+      <div class="flex items-start gap-2 p-2 rounded {% if rule.met %}bg-success/10{% else %}bg-base-200{% endif %}">
+        {% if rule.met %}
+        <svg class="w-5 h-5 text-success mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        {% else %}
+        <svg class="w-5 h-5 text-error mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        {% endif %}
+        <div class="flex-1">
+          <div class="text-sm font-medium">{{ rule.description }}</div>
+          {% if rule.current_value %}<div class="text-xs text-[var(--cadence-muted)]">Current: {{ rule.current_value }}</div>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-4">Rank History</h2>
+    <div class="relative">
+      {% for event in rank_history %}
+      <div class="flex gap-4 pb-4 {% if not loop.last %}border-l-2 border-[var(--cadence-border)] ml-3{% endif %}">
+        <div class="relative flex-shrink-0">
+          <div class="w-6 h-6 rounded-full {% if event.action == 'PROMOTED' %}bg-success{% elif event.action == 'DEMOTED' %}bg-error{% else %}bg-info{% endif %} flex items-center justify-center">
+            {% if event.action == 'PROMOTED' %}↑{% elif event.action == 'DEMOTED' %}↓{% else %}•{% endif %}
+          </div>
+        </div>
+        <div class="flex-1 pb-4">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="badge badge-sm">{{ event.from_rank }}</span>
+            <span>→</span>
+            <span class="badge badge-sm badge-khaki">{{ event.to_rank }}</span>
+            <span class="text-xs text-[var(--cadence-muted)]">{{ event.date | format_ist('%d %b %Y') }}</span>
+          </div>
+          <div class="text-sm"><strong>{{ event.reason_category }}</strong>: {{ event.reason_text }}</div>
+          <div class="text-xs text-[var(--cadence-muted)]">By {{ event.by_officer }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+{% from "components/confirm_modal.html" import render_confirm_modal %}
+
+<dialog id="promote_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-4">Promote {{ cadet.full_name }}</h3>
+    <form method="post" action="/api/cadets/{{ cadet.id }}/rank/promote">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">New Rank</span></label>
+        <select name="new_rank" class="select select-bordered" required>
+          {% for rank in allowed_promotions %}
+          <option value="{{ rank }}">{{ rank }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">Reason Category</span></label>
+        <select name="reason_category" class="select select-bordered" required>
+          <option value="Merit">Merit</option>
+          <option value="Vacancy">Vacancy</option>
+          <option value="Course Completion">Course Completion</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">Reason (Required)</span></label>
+        <textarea name="reason_text" class="textarea textarea-bordered" rows="3" required placeholder="Explain the reason for promotion..."></textarea>
+      </div>
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">Effective Date</span></label>
+        <input type="date" name="effective_date" class="input input-bordered" required />
+      </div>
+      
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" onclick="promote_modal.close()">Cancel</button>
+        <button type="submit" class="btn btn-success">Confirm Promotion</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="demote_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-4 text-error">⚠️ Demote {{ cadet.full_name }}</h3>
+    <div class="alert alert-warning mb-4 text-sm">
+      <span>Demotion is a serious action. Ensure you have proper justification and approval.</span>
+    </div>
+    <form method="post" action="/api/cadets/{{ cadet.id }}/rank/demote">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">New Rank</span></label>
+        <select name="new_rank" class="select select-bordered" required>
+          {% for rank in allowed_demotions %}
+          <option value="{{ rank }}">{{ rank }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">Reason Category</span></label>
+        <select name="reason_category" class="select select-bordered" required>
+          <option value="Disciplinary">Disciplinary</option>
+          <option value="Performance">Performance</option>
+          <option value="Cadet Request">Cadet Request</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text font-semibold">Detailed Reason (Mandatory)</span></label>
+        <textarea name="reason_text" class="textarea textarea-bordered textarea-error" rows="4" required placeholder="Detailed justification for demotion is mandatory..."></textarea>
+      </div>
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">Effective Date</span></label>
+        <input type="date" name="effective_date" class="input input-bordered" required />
+      </div>
+      
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" onclick="demote_modal.close()">Cancel</button>
+        <button type="submit" class="btn btn-error">Confirm Demotion</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

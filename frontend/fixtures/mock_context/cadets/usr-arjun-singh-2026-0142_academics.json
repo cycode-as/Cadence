@@ -1,0 +1,24 @@
+﻿{
+  "cadet": {
+    "id": "usr-arjun-singh-2026-0142",
+    "cadet_no": "NCC-2026-0142",
+    "full_name": "Arjun Singh",
+    "rank": "CADET"
+  },
+  "academics": {
+    "programme": "B.Sc Computer Science",
+    "year": 2,
+    "semester": 3,
+    "cgpa": "8.2",
+    "college_attendance_pct": 88,
+    "backlog_count": 0,
+    "standing": "Good",
+    "standing_rule": "CGPA ≥ 7.5 and attendance ≥ 75% = Good Standing",
+    "history": [
+      {"semester": 1, "year": "2024-25", "cgpa": "7.8", "attendance_pct": 85, "backlogs": 0, "remarks": "Good start"},
+      {"semester": 2, "year": "2024-25", "cgpa": "8.4", "attendance_pct": 87, "backlogs": 0, "remarks": "Improved performance"},
+      {"semester": 3, "year": "2025-26", "cgpa": "8.2", "attendance_pct": 88, "backlogs": 0, "remarks": "Consistent"}
+    ]
+  },
+  "allowed_actions": []
+}

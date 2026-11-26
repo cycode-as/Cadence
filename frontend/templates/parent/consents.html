@@ -1,0 +1,146 @@
+﻿{% extends "base.html" %}
+{% block title %}Consent Requests — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <h1 class="text-2xl font-bold">Consent Requests</h1>
+  
+  <div class="tabs tabs-boxed">
+    <a class="tab tab-active">Pending</a>
+    <a class="tab">Responded</a>
+    <a class="tab">All</a>
+  </div>
+  
+  {% if pending_consents | length > 0 %}
+  <div class="space-y-4">
+    {% for consent in pending_consents %}
+    <div class="cadence-card p-5 {% if consent.urgent %}border-l-4 border-l-warning{% endif %}">
+      <div class="flex items-start justify-between mb-3">
+        <div class="flex-1">
+          <div class="flex items-center gap-2 mb-1">
+            <h3 class="font-bold">{{ consent.title }}</h3>
+            <span class="badge badge-sm badge-warning">Pending</span>
+            {% if consent.urgent %}<span class="badge badge-sm badge-error">Urgent</span>{% endif %}
+          </div>
+          <div class="text-sm text-[var(--cadence-muted)] mb-2">
+            For <a href="/parent/child/{{ consent.child_id }}" class="link">{{ consent.child_name }}</a> • 
+            Deadline: {{ consent.deadline | format_ist('%d %b %Y') }}
+          </div>
+        </div>
+      </div>
+      
+      <div class="bg-base-200 dark:bg-base-300 p-4 rounded mb-3 text-sm">
+        {{ consent.details }}
+      </div>
+      
+      {% if consent.required_documents | length > 0 %}
+      <div class="mb-3">
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Required Documents</div>
+        <ul class="text-sm space-y-1">
+          {% for doc in consent.required_documents %}
+          <li class="flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            {{ doc }}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      
+      <div class="flex gap-2">
+        <button class="btn btn-success btn-sm" onclick="approve_consent('{{ consent.id }}', '{{ consent.child_name }}')">Approve</button>
+        <button class="btn btn-error btn-sm" onclick="decline_consent('{{ consent.id }}', '{{ consent.child_name }}')">Decline</button>
+        <a href="/parent/child/{{ consent.child_id }}/consents" class="btn btn-ghost btn-sm">View All for {{ consent.child_name }}</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  {% from "components/empty_state.html" import render_empty_state %}
+  <div class="cadence-card p-12">
+    {{ render_empty_state("No Pending Consents", "All consent requests have been responded to.") }}
+  </div>
+  {% endif %}
+  
+  {% if responded_consents | length > 0 %}
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-4">Recent Responses</h2>
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Date</th><th>Child</th><th>Request</th><th>Response</th><th>Notes</th></tr></thead>
+        <tbody>
+          {% for consent in responded_consents %}
+          <tr>
+            <td class="text-xs">{{ consent.responded_at | format_ist('%d %b %Y') }}</td>
+            <td><a href="/parent/child/{{ consent.child_id }}" class="link text-sm">{{ consent.child_name }}</a></td>
+            <td class="text-sm">{{ consent.title }}</td>
+            <td><span class="badge badge-xs {% if consent.response == 'APPROVED' %}badge-success{% else %}badge-error{% endif %}">{{ consent.response }}</span></td>
+            <td class="text-xs text-[var(--cadence-muted)]">{{ consent.response_notes }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+
+<dialog id="approve_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-4">Approve Consent</h3>
+    <p class="mb-4" id="approve_text"></p>
+    <form method="post" id="approve_form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="consent_id" id="approve_consent_id" />
+      <input type="hidden" name="response" value="APPROVED" />
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text">Notes (Optional)</span></label>
+        <textarea name="notes" class="textarea textarea-bordered" rows="2" placeholder="Any additional notes..."></textarea>
+      </div>
+      
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" onclick="approve_modal.close()">Cancel</button>
+        <button type="submit" class="btn btn-success">Confirm Approval</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="decline_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-4 text-error">Decline Consent</h3>
+    <p class="mb-4" id="decline_text"></p>
+    <form method="post" id="decline_form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="consent_id" id="decline_consent_id" />
+      <input type="hidden" name="response" value="DECLINED" />
+      
+      <div class="form-control mb-4">
+        <label class="label"><span class="label-text font-semibold">Reason for Decline (Required)</span></label>
+        <textarea name="notes" class="textarea textarea-bordered" rows="3" required placeholder="Please explain why you are declining..."></textarea>
+      </div>
+      
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" onclick="decline_modal.close()">Cancel</button>
+        <button type="submit" class="btn btn-error">Confirm Decline</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<script>
+function approve_consent(id, childName) {
+  document.getElementById('approve_consent_id').value = id;
+  document.getElementById('approve_text').innerText = `Approve consent request for ${childName}?`;
+  document.getElementById('approve_form').action = `/api/parent/consents/${id}/respond`;
+  approve_modal.showModal();
+}
+
+function decline_consent(id, childName) {
+  document.getElementById('decline_consent_id').value = id;
+  document.getElementById('decline_text').innerText = `Decline consent request for ${childName}? You must provide a reason.`;
+  document.getElementById('decline_form').action = `/api/parent/consents/${id}/respond`;
+  decline_modal.showModal();
+}
+</script>
+{% endblock %}

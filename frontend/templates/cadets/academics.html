@@ -1,0 +1,121 @@
+﻿{% extends "base.html" %}
+{% block title %}{{ cadet.full_name }} - Academics — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center gap-2 text-sm text-[var(--cadence-muted)] mb-2">
+    <a href="/cadets/{{ cadet.id }}" class="link">{{ cadet.full_name }}</a>
+    <span>›</span>
+    <span>Academics</span>
+  </div>
+  
+  <div class="cadence-card p-6">
+    <h2 class="font-bold text-lg mb-4">Current Academic Status</h2>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Programme</div>
+        <div class="font-semibold">{{ academics.programme }}</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Year / Semester</div>
+        <div class="font-semibold">{{ academics.year }} / {{ academics.semester }}</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">CGPA</div>
+        <div class="font-semibold text-2xl">{{ academics.cgpa }}</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Standing</div>
+        <span class="badge {% if academics.standing == 'Good' %}badge-success{% elif academics.standing == 'Watch' %}badge-warning{% else %}badge-error{% endif %}">{{ academics.standing }}</span>
+      </div>
+    </div>
+    
+    {% if academics.standing != "Good" %}
+    <div class="alert alert-warning mt-4 py-2 text-sm">
+      <span><strong>Academic Standing Rule:</strong> {{ academics.standing_rule }}</span>
+    </div>
+    {% endif %}
+    
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">College Attendance</div>
+        <div class="font-semibold">{{ academics.college_attendance_pct }}%</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Backlogs</div>
+        <div class="font-semibold">{{ academics.backlog_count }} subject(s)</div>
+      </div>
+    </div>
+  </div>
+  
+  <section class="cadence-card p-5">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-bold">Academic History</h2>
+      {% if "EDIT" in allowed_actions %}
+      <button class="btn btn-sm btn-outline" onclick="add_semester_modal.showModal()">Add Semester</button>
+      {% endif %}
+    </div>
+    
+    <div class="overflow-x-auto mb-4">
+      <table class="table table-sm">
+        <thead>
+          <tr><th>Semester</th><th>Year</th><th>CGPA / %</th><th>College Att.</th><th>Backlogs</th><th>Remarks</th></tr>
+        </thead>
+        <tbody>
+          {% for record in academics.history %}
+          <tr>
+            <td>{{ record.semester }}</td>
+            <td>{{ record.year }}</td>
+            <td class="font-semibold">{{ record.cgpa }}</td>
+            <td>{{ record.attendance_pct }}%</td>
+            <td>{{ record.backlogs }}</td>
+            <td class="text-xs text-[var(--cadence-muted)]">{{ record.remarks }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    
+    <div class="bg-base-200 dark:bg-base-300 p-4 rounded">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-2">CGPA Trend</div>
+      <canvas id="cgpa-chart" width="100%" height="60"></canvas>
+    </div>
+  </section>
+  
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">NCC vs Academics Correlation</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="bg-base-200 dark:bg-base-300 p-4 rounded">
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-2">NCC Attendance</div>
+        <canvas id="ncc-attendance-chart" width="100%" height="80"></canvas>
+      </div>
+      <div class="bg-base-200 dark:bg-base-300 p-4 rounded">
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-2">Academic Performance</div>
+        <canvas id="academic-performance-chart" width="100%" height="80"></canvas>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const cgpaData = {{ academics.history | tojson }};
+new Chart(document.getElementById('cgpa-chart'), {
+  type: 'line',
+  data: {
+    labels: cgpaData.map(r => `Sem ${r.semester}`),
+    datasets: [{
+      label: 'CGPA',
+      data: cgpaData.map(r => parseFloat(r.cgpa)),
+      borderColor: '#8B4513',
+      tension: 0.3,
+      fill: false
+    }]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    scales: { y: { min: 0, max: 10 } }
+  }
+});
+</script>
+{% endblock %}

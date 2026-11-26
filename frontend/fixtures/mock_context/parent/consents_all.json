@@ -1,0 +1,38 @@
+﻿{
+  "pending_consents": [
+    {
+      "id": "consent-001",
+      "child_id": "usr-kavya-singh-2025-0211",
+      "child_name": "Kavya Singh",
+      "title": "Annual Training Camp 2026 Participation Consent",
+      "details": "Kavya Singh has been selected for the Annual Training Camp at IMA Dehradun from 15-24 December 2026. As a minor, parental consent is required for participation. The camp includes outdoor training, drill, field craft, and adventure activities. Medical facilities will be available on-site. Transport is arranged from the college campus.",
+      "deadline": "2026-12-01T23:59:59Z",
+      "urgent": true,
+      "required_documents": [
+        "Medical fitness certificate",
+        "Photo ID proof of cadet",
+        "Emergency contact form"
+      ]
+    }
+  ],
+  "responded_consents": [
+    {
+      "id": "consent-hist-001",
+      "child_id": "usr-kavya-singh-2025-0211",
+      "child_name": "Kavya Singh",
+      "title": "Republic Day Parade 2025 Participation",
+      "response": "APPROVED",
+      "responded_at": "2025-01-05T09:30:00Z",
+      "response_notes": "Approved. Proud to see her participate."
+    },
+    {
+      "id": "consent-hist-002",
+      "child_id": "usr-arjun-singh-2026-0142",
+      "child_name": "Arjun Singh",
+      "title": "Adventure Camp Manali 2025",
+      "response": "APPROVED",
+      "responded_at": "2024-12-10T14:00:00Z",
+      "response_notes": "Approved after discussing with Arjun"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+﻿{
+  "cadet": {
+    "id": "usr-arjun-singh-2026-0142",
+    "cadet_no": "NCC-2026-0142",
+    "full_name": "Arjun Singh",
+    "rank": "CADET",
+    "age": 19,
+    "is_minor": false,
+    "company": "Alpha Coy",
+    "squad": "Squad 1",
+    "enrolment_date": "2024-07-15T00:00:00Z",
+    "guardian": {
+      "name": "Mr. Suresh Singh",
+      "relationship": "Father",
+      "phone": "+91-9876543200"
+    }
+  },
+  "sections": [
+    {
+      "title": "Attendance",
+      "visibility": "FULL",
+      "summary": "92%",
+      "content": "<div class='text-2xl font-bold mb-2'>92%</div><div class='text-sm'>127 of 138 parades attended</div>"
+    },
+    {
+      "title": "Training Progress",
+      "visibility": "SUMMARY",
+      "summary": "B Certificate: 68%",
+      "lock_reason": "Summary view - upgrade to see details"
+    },
+    {
+      "title": "Academics",
+      "visibility": "FULL",
+      "summary": "CGPA 8.2",
+      "content": "<div class='text-2xl font-bold'>8.2 CGPA</div><div class='text-sm text-success'>Good Standing</div>"
+    },
+    {
+      "title": "Camps & Events",
+      "visibility": "FULL",
+      "summary": "3 camps attended",
+      "content": "<ul class='text-sm space-y-1'><li>ATC 2024 - Dehradun</li><li>Adventure Camp 2025 - Manali</li><li>Republic Day Parade 2025</li></ul>"
+    },
+    {
+      "title": "Achievements",
+      "visibility": "FULL",
+      "summary": "2 medals",
+      "content": "<div class='text-sm'>• Best Cadet Award - Squad Level<br>• Drill Competition 2nd Place</div>"
+    },
+    {
+      "title": "Medical & Fitness",
+      "visibility": "HIDDEN",
+      "lock_reason": "Institute policy: Medical records not shared with parents"
+    },
+    {
+      "title": "Discipline",
+      "visibility": "HIDDEN",
+      "lock_reason": "Restricted information"
+    }
+  ],
+  "promotion_readiness": {
+    "met_count": 4,
+    "total_count": 6,
+    "rules": [
+      {"met": true, "description": "Minimum 75% attendance", "current_value": "92%"},
+      {"met": true, "description": "6 months in current rank", "current_value": "8 months"},
+      {"met": true, "description": "No pending discipline cases", "current_value": "Clean record"},
+      {"met": true, "description": "Basic training completed", "current_value": "Completed"},
+      {"met": false, "description": "B Certificate obtained", "current_value": "In progress (68%)"},
+      {"met": false, "description": "Leadership course completed", "current_value": "Not enrolled"}
+    ]
+  }
+}

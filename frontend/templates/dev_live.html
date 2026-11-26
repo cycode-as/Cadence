@@ -62,3 +62,79 @@
   }
 </script>
 {% endblock %}
+
+{% if dev_mode %}
+<div class="fixed bottom-4 right-4 z-50">
+  <button 
+    class="btn btn-circle btn-warning btn-sm shadow-lg" 
+    onclick="ws_simulator.showModal()"
+    title="WebSocket Simulator"
+  >
+    ?
+  </button>
+</div>
+
+<dialog id="ws_simulator" class="modal">
+  <div class="modal-box w-11/12 max-w-2xl">
+    <form method="dialog">
+      <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">?</button>
+    </form>
+    <h3 class="font-bold text-lg mb-4">WebSocket Event Simulator</h3>
+    
+    <div class="space-y-4">
+      <section class="border border-[var(--cadence-border)] rounded p-4">
+        <h4 class="font-semibold mb-2 text-sm">?? Dashboard Refresh</h4>
+        <div class="flex gap-2">
+          <button class="btn btn-xs" onclick="emitEvent(''dashboard.refresh'')">Refresh Dashboard</button>
+        </div>
+      </section>
+      
+      <section class="border border-[var(--cadence-border)] rounded p-4">
+        <h4 class="font-semibold mb-2 text-sm">?? Attendance Events</h4>
+        <div class="space-y-2">
+          <div class="flex gap-2 items-center">
+            <input type="text" id="sheet_id" placeholder="sheet-123" class="input input-xs input-bordered flex-1" />
+            <button class="btn btn-xs" onclick="emitLiveTarget(''attendance.updated'', document.getElementById(''sheet_id'').value)">Emit Updated</button>
+          </div>
+        </div>
+      </section>
+      
+      <section class="border border-[var(--cadence-border)] rounded p-4">
+        <h4 class="font-semibold mb-2 text-sm">?? Leave Events</h4>
+        <div class="flex gap-2 items-center">
+          <input type="text" id="leave_id" placeholder="leave-456" class="input input-xs input-bordered flex-1" />
+          <button class="btn btn-xs" onclick="emitLiveTarget(''leave.updated'', document.getElementById(''leave_id'').value)">Emit Updated</button>
+        </div>
+      </section>
+      
+      <section class="border border-[var(--cadence-border)] rounded p-4">
+        <h4 class="font-semibold mb-2 text-sm">?? Bell Adjust</h4>
+        <div class="flex gap-2">
+          <button class="btn btn-xs" onclick="adjustBell(1, 0)">+1 Notice</button>
+          <button class="btn btn-xs" onclick="adjustBell(0, 1)">+1 Action</button>
+          <button class="btn btn-xs" onclick="adjustBell(-1, -1)">Reset</button>
+        </div>
+      </section>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
+<script>
+function emitEvent(eventName) {
+  console.log(`[WS Sim] Emitting: ${eventName}`);
+  document.body.dispatchEvent(new CustomEvent(eventName));
+}
+
+function emitLiveTarget(eventName, targetId) {
+  if (!targetId) { alert(''Please enter an ID''); return; }
+  console.log(`[WS Sim] Emitting: ${eventName} for ${targetId}`);
+  document.body.dispatchEvent(new CustomEvent(eventName, { detail: { id: targetId } }));
+}
+
+function adjustBell(notices, actions) {
+  fetch(''/dev/bell/adjust?notices=${notices}&actions=${actions}'', { method: ''POST'' })
+    .then(() => { emitEvent(''bell.updated''); });
+}
+</script>
+{% endif %}

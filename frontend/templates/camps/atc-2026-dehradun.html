@@ -1,0 +1,139 @@
+﻿{% extends "base.html" %}
+{% block title %}{{ camp.name }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center gap-2 text-sm text-[var(--cadence-muted)] mb-2">
+    <a href="/camps" class="link">Camps</a>
+    <span>›</span>
+    <span>{{ camp.name }}</span>
+  </div>
+  
+  <div class="cadence-card p-6">
+    <div class="flex items-start justify-between mb-4">
+      <div class="flex-1">
+        <div class="flex items-center gap-2 mb-2">
+          <h1 class="text-2xl font-bold">{{ camp.name }}</h1>
+          <span class="badge badge-khaki">{{ camp.type }}</span>
+          <span class="badge {% if camp.status == 'Upcoming' %}badge-info{% elif camp.status == 'Ongoing' %}badge-success{% else %}badge-ghost{% endif %}">{{ camp.status }}</span>
+        </div>
+        <div class="flex gap-4 text-sm text-[var(--cadence-muted)]">
+          <span>📅 {{ camp.start_date | format_ist('%d %b %Y') }} - {{ camp.end_date | format_ist('%d %b %Y') }}</span>
+          <span>⏱️ {{ camp.duration_days }} days</span>
+          <span>₹{{ camp.fee }}</span>
+        </div>
+      </div>
+      <div class="text-right">
+        <div class="text-2xl font-bold">{{ camp.registered_count }}/{{ camp.capacity }}</div>
+        <div class="text-xs text-[var(--cadence-muted)]">Registered</div>
+      </div>
+    </div>
+    
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Reporting Time</div>
+        <div class="font-medium">{{ camp.reporting_time | format_ist('%d %b %Y, %I:%M %p IST') }}</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Contact Officer</div>
+        <div class="font-medium">{{ camp.contact_officer }}</div>
+        <div class="text-sm text-[var(--cadence-muted)]">{{ camp.contact_phone }}</div>
+      </div>
+    </div>
+    
+    <div class="mb-4">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Eligibility</div>
+      <div class="text-sm">{{ camp.eligibility }}</div>
+    </div>
+    
+    <div class="flex gap-2">
+      {% if "REGISTER" in allowed_actions %}
+      <a href="/camps/{{ camp.id }}/register" class="btn btn-cadence">Register for Camp</a>
+      {% endif %}
+      {% if "NOMINATE" in allowed_actions %}
+      <a href="/camps/{{ camp.id }}/nominations" class="btn btn-outline">Manage Nominations</a>
+      {% endif %}
+    </div>
+  </div>
+  
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <section class="cadence-card p-5">
+      <h2 class="font-bold mb-3">📍 Location</h2>
+      <div class="space-y-2 text-sm mb-4">
+        <div class="font-semibold">{{ camp.venue_name }}</div>
+        <div class="text-[var(--cadence-muted)]">{{ camp.address }}</div>
+        <div>{{ camp.district }}, {{ camp.state }}</div>
+        <div class="pt-2 border-t border-[var(--cadence-border)]">
+          <div class="text-xs text-[var(--cadence-muted)] mb-1">Nearest Transport</div>
+          <div>🚂 {{ camp.nearest_railway }}</div>
+          <div>✈️ {{ camp.nearest_airport }}</div>
+        </div>
+        {% if camp.travel_notes %}
+        <div class="pt-2 border-t border-[var(--cadence-border)]">
+          <div class="text-xs text-[var(--cadence-muted)] mb-1">Travel Notes</div>
+          <div>{{ camp.travel_notes }}</div>
+        </div>
+        {% endif %}
+      </div>
+      
+      <div class="mb-3">
+        <iframe 
+          width="100%" 
+          height="300" 
+          frameborder="0" 
+          scrolling="no" 
+          marginheight="0" 
+          marginwidth="0" 
+          src="https://www.openstreetmap.org/export/embed.html?bbox={{ camp.lng - 0.01 }}%2C{{ camp.lat - 0.01 }}%2C{{ camp.lng + 0.01 }}%2C{{ camp.lat + 0.01 }}&amp;layer=mapnik&amp;marker={{ camp.lat }}%2C{{ camp.lng }}"
+          class="rounded border border-[var(--cadence-border)]"
+        ></iframe>
+      </div>
+      
+      <a 
+        href="https://www.google.com/maps/search/?api=1&query={{ camp.lat }},{{ camp.lng }}" 
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-sm btn-outline w-full"
+      >
+        🗺️ Open in Google Maps
+      </a>
+      <div class="text-xs text-[var(--cadence-muted)] mt-2 text-center">
+        Note: Map shows venue location only. No cadet tracking.
+      </div>
+    </section>
+    
+    <section class="cadence-card p-5">
+      <h2 class="font-bold mb-3">🎒 What to Carry</h2>
+      <ul class="space-y-2">
+        {% for item in camp.what_to_carry %}
+        <li class="flex items-start gap-2">
+          <svg class="w-5 h-5 text-success mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span class="text-sm">{{ item }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+  
+  {% if user.role == "ANO" or user.role == "CO" %}
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Registered Cadets</h2>
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Cadet</th><th>Company</th><th>Documents</th><th>Consent</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for reg in registrations | default([]) %}
+          <tr>
+            <td><a href="/cadets/{{ reg.cadet_id }}" class="link link-primary">{{ reg.cadet_name }}</a></td>
+            <td>{{ reg.company }}</td>
+            <td><span class="badge badge-xs {% if reg.documents_complete %}badge-success{% else %}badge-warning{% endif %}">{{ reg.documents_status }}</span></td>
+            <td><span class="badge badge-xs {% if reg.consent_received %}badge-success{% else %}badge-warning{% endif %}">{{ reg.consent_status }}</span></td>
+            <td><span class="badge badge-sm">{{ reg.status }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

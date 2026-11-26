@@ -1,3 +1,21 @@
+  {% if user.role == "GUEST" %}
+  {# Guest Header #}
+  <div class="navbar bg-base-100 border-b border-[var(--cadence-border)]">
+    <div class="container mx-auto">
+      <div class="flex-1">
+        <a href="/" class="text-xl font-bold text-[var(--cadence-olive)]">CADENCE</a>
+        <span class="ml-2 text-xs text-[var(--cadence-muted)]">NCC Management</span>
+      </div>
+      <div class="flex-none gap-2">
+        <a href="/" class="btn btn-ghost btn-sm">Home</a>
+        <a href="/exam-resources" class="btn btn-ghost btn-sm">Exam Resources</a>
+        <a href="/notices" class="btn btn-ghost btn-sm">Notices</a>
+        <a href="/login" class="btn btn-cadence btn-sm">Sign In</a>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  {# Regular authenticated header #}
 <header class="cadence-navbar sticky top-0 z-30 px-4 py-2.5 shadow-sm">
   <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">

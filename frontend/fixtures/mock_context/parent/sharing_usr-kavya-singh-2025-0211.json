@@ -1,0 +1,39 @@
+﻿{
+  "child": {
+    "id": "usr-kavya-singh-2025-0211",
+    "cadet_no": "NCC-2025-0211",
+    "full_name": "Kavya Singh",
+    "is_adult": false,
+    "has_granted_sharing": true
+  },
+  "sections": [
+    {"key": "attendance", "title": "Attendance", "current": "FULL", "ceiling": "FULL", "locked": false},
+    {"key": "leave", "title": "Leave Requests", "current": "FULL", "ceiling": "FULL", "locked": false},
+    {"key": "academics", "title": "Academic Records", "current": "SUMMARY", "ceiling": "FULL", "locked": false},
+    {"key": "achievements", "title": "Achievements & Awards", "current": "FULL", "ceiling": "FULL", "locked": false},
+    {"key": "camps", "title": "Camps & Events", "current": "FULL", "ceiling": "FULL", "locked": false},
+    {"key": "certificates", "title": "Certificates", "current": "FULL", "ceiling": "FULL", "locked": false},
+    {"key": "training", "title": "Training Progress", "current": "SUMMARY", "ceiling": "FULL", "locked": false},
+    {"key": "medical", "title": "Medical & Fitness", "current": "HIDDEN", "ceiling": "SUMMARY", "locked": false},
+    {"key": "discipline", "title": "Discipline Records", "current": "HIDDEN", "ceiling": "HIDDEN", "locked": false},
+    {"key": "stores", "title": "Equipment Issued", "current": "SUMMARY", "ceiling": "FULL", "locked": false},
+    {"key": "promotions", "title": "Rank History", "current": "FULL", "ceiling": "FULL", "locked": false},
+    {"key": "contact", "title": "Contact Information", "current": "FULL", "ceiling": "FULL", "locked": false}
+  ],
+  "change_history": [
+    {
+      "date": "2025-09-15T10:30:00Z",
+      "section": "Academics",
+      "from_level": "FULL",
+      "to_level": "SUMMARY",
+      "by_whom": "Mr. Suresh Singh (Parent)"
+    },
+    {
+      "date": "2025-08-01T14:00:00Z",
+      "section": "Medical",
+      "from_level": "SUMMARY",
+      "to_level": "HIDDEN",
+      "by_whom": "Lt. Meera Iyer (ANO) - Institute Policy"
+    }
+  ]
+}

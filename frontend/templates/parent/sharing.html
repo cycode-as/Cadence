@@ -1,0 +1,136 @@
+﻿{% extends "base.html" %}
+{% block title %}Sharing Controls - {{ child.full_name }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center gap-2 text-sm text-[var(--cadence-muted)] mb-2">
+    <a href="/parent" class="link">Dashboard</a>
+    <span>›</span>
+    <a href="/parent/child/{{ child.id }}" class="link">{{ child.full_name }}</a>
+    <span>›</span>
+    <span>Sharing Controls</span>
+  </div>
+  
+  <div class="cadence-card p-6">
+    <h1 class="text-2xl font-bold mb-2">Sharing & Visibility Controls</h1>
+    <p class="text-sm text-[var(--cadence-muted)] mb-4">Control what information {{ child.full_name }} shares with you</p>
+    
+    {% if child.is_adult and not child.has_granted_sharing %}
+    <div class="alert alert-warning mb-4">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+      <div>
+        <div class="font-semibold">Adult Cadet - Sharing Controlled by Ward</div>
+        <div class="text-sm">{{ child.full_name }} is 18 or older. They control what information is shared with you. Contact them to request access.</div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  
+  <section class="cadence-card p-5">
+    <form method="post" action="/api/parent/child/{{ child.id }}/visibility" id="visibility-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Section</th>
+              <th class="text-center">Hidden</th>
+              <th class="text-center">Summary</th>
+              <th class="text-center">Full</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for section in sections %}
+            <tr class="{% if section.locked %}opacity-50{% endif %}">
+              <td class="font-medium">
+                {{ section.title }}
+                {% if section.locked %}<svg class="w-4 h-4 inline ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>{% endif %}
+              </td>
+              <td class="text-center">
+                <input 
+                  type="radio" 
+                  name="visibility_{{ section.key }}" 
+                  value="HIDDEN" 
+                  class="radio radio-sm" 
+                  {% if section.current == "HIDDEN" %}checked{% endif %}
+                  {% if section.locked %}disabled{% endif %}
+                />
+              </td>
+              <td class="text-center">
+                <input 
+                  type="radio" 
+                  name="visibility_{{ section.key }}" 
+                  value="SUMMARY" 
+                  class="radio radio-sm" 
+                  {% if section.current == "SUMMARY" %}checked{% endif %}
+                  {% if section.locked or section.ceiling == "HIDDEN" %}disabled{% endif %}
+                />
+              </td>
+              <td class="text-center">
+                <input 
+                  type="radio" 
+                  name="visibility_{{ section.key }}" 
+                  value="FULL" 
+                  class="radio radio-sm" 
+                  {% if section.current == "FULL" %}checked{% endif %}
+                  {% if section.locked or section.ceiling != "FULL" %}disabled{% endif %}
+                />
+              </td>
+              <td class="text-xs text-[var(--cadence-muted)]">
+                {% if section.locked %}
+                Ward controls (adult)
+                {% elif section.ceiling != "FULL" %}
+                Institute limit: {{ section.ceiling }}
+                {% else %}
+                You can lower visibility
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      
+      <div class="mt-6 p-4 bg-base-200 dark:bg-base-300 rounded text-sm">
+        <div class="font-semibold mb-2">Visibility Levels Explained:</div>
+        <ul class="space-y-1 text-xs">
+          <li><strong>Hidden:</strong> You cannot see this section at all</li>
+          <li><strong>Summary:</strong> You see headline numbers only (e.g., "Attendance: 92%")</li>
+          <li><strong>Full:</strong> You see complete details including history and records</li>
+        </ul>
+        <div class="mt-2 text-xs text-[var(--cadence-muted)]">
+          Note: You can only lower visibility, not exceed the institute-set ceiling. For adult cadets, your ward must grant access.
+        </div>
+      </div>
+      
+      <div class="flex gap-2 mt-6">
+        <button type="submit" class="btn btn-cadence" {% if child.is_adult and not child.has_granted_sharing %}disabled{% endif %}>
+          Save Changes
+        </button>
+        <button type="button" class="btn btn-ghost" onclick="history.back()">Cancel</button>
+      </div>
+    </form>
+  </section>
+  
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Change History</h2>
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Date</th><th>Section</th><th>Changed From</th><th>Changed To</th><th>By</th></tr></thead>
+        <tbody>
+          {% for change in change_history %}
+          <tr>
+            <td class="text-xs">{{ change.date | format_ist('%d %b %Y, %H:%M') }}</td>
+            <td>{{ change.section }}</td>
+            <td><span class="badge badge-xs">{{ change.from_level }}</span></td>
+            <td><span class="badge badge-xs">{{ change.to_level }}</span></td>
+            <td class="text-xs">{{ change.by_whom }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
