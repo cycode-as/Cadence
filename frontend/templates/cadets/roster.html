@@ -1,0 +1,40 @@
+﻿{% extends "base.html" %}
+{% block title %}Cadet Roster — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <h1 class="text-2xl font-bold">Cadet Roster</h1>
+    <div class="flex gap-2">
+      {% if "EXPORT" in allowed_actions %}<button class="btn btn-sm btn-outline">Export CSV</button>{% endif %}
+      {% if "IMPORT" in allowed_actions %}<a href="/admin/import" class="btn btn-sm btn-cadence">Import</a>{% endif %}
+    </div>
+  </div>
+  
+  <div class="cadence-card p-4">
+    <div class="flex gap-2 mb-4">
+      <input type="search" placeholder="Search cadets..." class="input input-bordered input-sm flex-1" />
+      <select class="select select-bordered select-sm"><option>All Companies</option></select>
+      <select class="select select-bordered select-sm"><option>All Ranks</option></select>
+    </div>
+    
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Cadet No</th><th>Name</th><th>Rank</th><th>Company</th><th>Squad</th><th>Attendance</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for cadet in cadets %}
+          <tr>
+            <td class="font-mono text-xs">{{ cadet.cadet_no }}</td>
+            <td><a href="/cadets/{{ cadet.id }}" class="link link-primary">{{ cadet.full_name }}</a></td>
+            <td><span class="badge badge-sm badge-khaki">{{ cadet.rank }}</span></td>
+            <td class="text-sm">{{ cadet.company }}</td>
+            <td class="text-sm">{{ cadet.squad }}</td>
+            <td><span class="badge badge-sm {% if cadet.attendance_pct >= 85 %}badge-success{% else %}badge-warning{% endif %}">{{ cadet.attendance_pct }}%</span></td>
+            <td><a href="/cadets/{{ cadet.id }}" class="btn btn-xs btn-outline">View</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

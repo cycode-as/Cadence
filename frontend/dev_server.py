@@ -34,6 +34,18 @@ from frontend.pages.guest import router as guest_router
 from frontend.pages.reports import router as reports_router
 from frontend.pages.admin import router as admin_router
 from frontend.pages.analytics import router as analytics_router
+from frontend.pages.parent import router as parent_router
+from frontend.pages.cadets import router as cadets_router
+from frontend.pages.camps import router as camps_router
+from frontend.pages.training import router as training_router
+from frontend.pages.exams import router as exams_router
+from frontend.pages.certificates import router as certificates_router
+from frontend.pages.events import router as events_router
+from frontend.pages.service import router as service_router
+from frontend.pages.stores import router as stores_router
+from frontend.pages.welfare import router as welfare_router
+from frontend.pages.promotions import router as promotions_router
+
 
 app = FastAPI(title="CADENCE Frontend Dev Server", docs_url="/dev/docs")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -46,6 +58,18 @@ app.include_router(guest_router)
 app.include_router(reports_router)
 app.include_router(admin_router)
 app.include_router(analytics_router)
+app.include_router(parent_router)
+app.include_router(cadets_router)
+app.include_router(camps_router)
+app.include_router(training_router)
+app.include_router(exams_router)
+app.include_router(certificates_router)
+app.include_router(events_router)
+app.include_router(service_router)
+app.include_router(stores_router)
+app.include_router(welfare_router)
+app.include_router(promotions_router)
+
 
 
 def _advance_timeline_steps(steps: list[dict[str, Any]]) -> None:

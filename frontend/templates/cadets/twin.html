@@ -1,0 +1,68 @@
+﻿{% extends "base.html" %}
+{% block title %}{{ cadet.full_name }} — Digital Twin — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="cadence-card p-6">
+    <div class="flex items-start gap-4">
+      <div class="avatar placeholder">
+        <div class="bg-neutral text-neutral-content rounded-full w-20 h-20">
+          <span class="text-2xl">{{ cadet.full_name[0] }}</span>
+        </div>
+      </div>
+      <div class="flex-1">
+        <h1 class="text-2xl font-bold">{{ cadet.full_name }}</h1>
+        <div class="flex gap-2 items-center mt-1">
+          <span class="badge badge-khaki">{{ cadet.rank }}</span>
+          <span class="text-sm text-[var(--cadence-muted)]">{{ cadet.cadet_no }}</span>
+        </div>
+        <p class="text-sm text-[var(--cadence-muted)] mt-2">{{ cadet.company }}, {{ cadet.squad }} • Enrolled {{ cadet.enrolment_date | format_ist('%d %b %Y') }}</p>
+        {% if cadet.guardian %}<p class="text-xs text-[var(--cadence-muted)]">Guardian: {{ cadet.guardian.name }} ({{ cadet.guardian.relationship }})</p>{% endif %}
+      </div>
+      <div class="text-right">
+        <span class="text-xs text-[var(--cadence-muted)]">Viewing as</span>
+        <div class="badge badge-sm">{{ user.role }}</div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    {% for section in sections %}
+    {% if section.visibility == "HIDDEN" %}
+    <div class="cadence-card p-5 opacity-60">
+      <div class="flex items-center gap-2 mb-2">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+        <h3 class="font-bold">{{ section.title }}</h3>
+      </div>
+      <p class="text-xs text-[var(--cadence-muted)]">{{ section.lock_reason }}</p>
+    </div>
+    {% elif section.visibility == "SUMMARY" %}
+    <div class="cadence-card p-5">
+      <h3 class="font-bold mb-2">{{ section.title }}</h3>
+      <div class="text-2xl font-bold">{{ section.summary }}</div>
+      <p class="text-xs text-[var(--cadence-muted)] mt-1">Summary view only</p>
+    </div>
+    {% else %}
+    <div class="cadence-card p-5">
+      <h3 class="font-bold mb-3">{{ section.title }}</h3>
+      {{ section.content | safe }}
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  
+  {% if promotion_readiness %}
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Promotion Readiness</h2>
+    <div class="mb-2 text-sm">Meets <strong>{{ promotion_readiness.met_count }} of {{ promotion_readiness.total_count }}</strong> criteria</div>
+    <div class="space-y-1">
+      {% for rule in promotion_readiness.rules %}
+      <div class="flex items-center gap-2 text-sm">
+        {% if rule.met %}<svg class="w-4 h-4 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>{% else %}<svg class="w-4 h-4 text-error" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>{% endif %}
+        <span>{{ rule.description }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

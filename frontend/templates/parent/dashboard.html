@@ -1,0 +1,66 @@
+﻿{% extends "base.html" %}
+{% block title %}Parent Dashboard — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Parent Dashboard</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">{{ user.scope_name }}</p>
+  </div>
+  
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    {% for child in children %}
+    <div class="cadence-card p-5">
+      <div class="flex items-start justify-between mb-3">
+        <div>
+          <h3 class="font-bold">{{ child.full_name }}</h3>
+          <p class="text-sm text-[var(--cadence-muted)]">{{ child.cadet_no }} • {{ child.rank }}</p>
+          <p class="text-xs text-[var(--cadence-muted)]">{{ child.company }}, {{ child.squad }}</p>
+        </div>
+        <span class="badge badge-sm {% if child.is_minor %}badge-warning{% else %}badge-success{% endif %}">
+          {% if child.is_minor %}Minor{% else %}Adult{% endif %}
+        </span>
+      </div>
+      
+      <div class="stats stats-vertical lg:stats-horizontal w-full text-xs">
+        <div class="stat p-2">
+          <div class="stat-title text-[10px]">Attendance</div>
+          <div class="stat-value text-lg">{{ child.attendance_pct }}%</div>
+        </div>
+        <div class="stat p-2">
+          <div class="stat-title text-[10px]">Next Event</div>
+          <div class="stat-value text-xs">{{ child.next_event }}</div>
+        </div>
+      </div>
+      
+      <div class="flex gap-2 mt-3">
+        <a href="/parent/child/{{ child.id }}" class="btn btn-sm btn-cadence flex-1">View Profile</a>
+        <a href="/parent/child/{{ child.id }}/sharing" class="btn btn-sm btn-outline">Sharing</a>
+      </div>
+      
+      {% if child.pending_consents > 0 %}
+      <div class="alert alert-warning mt-2 py-2 text-xs">
+        <span>{{ child.pending_consents }} consent request(s) pending</span>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  
+  {% if pending_consents | length > 0 %}
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Pending Consents</h2>
+    <div class="space-y-2">
+      {% for consent in pending_consents %}
+      <div class="flex items-center justify-between border-b border-[var(--cadence-border)] pb-2">
+        <div>
+          <div class="font-medium text-sm">{{ consent.title }}</div>
+          <div class="text-xs text-[var(--cadence-muted)]">For {{ consent.child_name }} • Due {{ consent.deadline | format_ist('%d %b') }}</div>
+        </div>
+        <a href="/parent/child/{{ consent.child_id }}/consents" class="btn btn-xs btn-cadence">Review</a>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

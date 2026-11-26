@@ -1,0 +1,30 @@
+﻿"""A8: Create confirm_modal component for all actions"""
+@"
+{# Reusable confirmation modal component #}
+{% macro render_confirm_modal(modal_id, title, message, confirm_text="Confirm", cancel_text="Cancel", confirm_class="btn-error", hx_post="", hx_target="") %}
+<dialog id="{{ modal_id }}" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg">{{ title }}</h3>
+    <p class="py-4">{{ message }}</p>
+    <div class="modal-action">
+      <form method="dialog">
+        <button class="btn btn-ghost">{{ cancel_text }}</button>
+      </form>
+      {% if hx_post %}
+      <button 
+        class="btn {{ confirm_class }}" 
+        hx-post="{{ hx_post }}"
+        {% if hx_target %}hx-target="{{ hx_target }}"{% endif %}
+        onclick="document.getElementById(''{{ modal_id }}'').close()"
+      >
+        {{ confirm_text }}
+      </button>
+      {% endif %}
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop">
+    <button>close</button>
+  </form>
+</dialog>
+{% endmacro %}
+"@

@@ -1,0 +1,39 @@
+﻿{
+  "children": [
+    {
+      "id": "usr-arjun-singh-2026-0142",
+      "cadet_no": "NCC-2026-0142",
+      "full_name": "Arjun Singh",
+      "rank": "CADET",
+      "age": 19,
+      "is_minor": false,
+      "company": "Alpha Coy",
+      "squad": "Squad 1",
+      "attendance_pct": 92,
+      "next_event": "ATC Camp",
+      "pending_consents": 0
+    },
+    {
+      "id": "usr-kavya-singh-2025-0211",
+      "cadet_no": "NCC-2025-0211",
+      "full_name": "Kavya Singh",
+      "rank": "LCPL",
+      "age": 17,
+      "is_minor": true,
+      "company": "Bravo Coy",
+      "squad": "Squad 2",
+      "attendance_pct": 88,
+      "next_event": "Republic Day",
+      "pending_consents": 1
+    }
+  ],
+  "pending_consents": [
+    {
+      "id": "consent-001",
+      "child_id": "usr-kavya-singh-2025-0211",
+      "child_name": "Kavya Singh",
+      "title": "Annual Training Camp Participation Consent",
+      "deadline": "2026-12-15T23:59:59Z"
+    }
+  ]
+}

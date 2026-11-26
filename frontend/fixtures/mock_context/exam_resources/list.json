@@ -1,4 +1,32 @@
-{
-  "user": null,
-  "items": []
+﻿{
+  "levels": {
+    "A": [
+      {"id": "res-a-001", "title": "NCC A Certificate Syllabus", "topic": "Complete Syllabus", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Official NCC India portal - refer to Syllabus section"},
+      {"id": "res-a-002", "title": "Drill Manual Basics", "topic": "Drill", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "NCC drill fundamentals"},
+      {"id": "res-a-003", "title": "Map Reading Basics", "topic": "Map Reading", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "Introduction to map reading and compass use"},
+      {"id": "res-a-004", "title": "First Aid Essentials", "topic": "First Aid", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "Basic first aid techniques"},
+      {"id": "res-a-005", "title": "NCC Organization", "topic": "Organization", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Structure and aims of NCC"},
+      {"id": "res-a-006", "title": "Physical Fitness Training", "topic": "PT", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "PT exercises and fitness standards"}
+    ],
+    "B": [
+      {"id": "res-b-001", "title": "NCC B Certificate Syllabus", "topic": "Complete Syllabus", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Official B Certificate syllabus"},
+      {"id": "res-b-002", "title": "Advanced Drill Movements", "topic": "Drill", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Squad drill and ceremonial procedures"},
+      {"id": "res-b-003", "title": "Field Craft and Battle Craft", "topic": "Field Craft", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "Tactical movements and formations"},
+      {"id": "res-b-004", "title": "Weapon Training Theory", "topic": "Weapons", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Theory of small arms"},
+      {"id": "res-b-005", "title": "Leadership and Discipline", "topic": "Leadership", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "Qualities of a leader"},
+      {"id": "res-b-006", "title": "National Integration", "topic": "National Awareness", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Unity and diversity"},
+      {"id": "res-b-007", "title": "Camp Administration", "topic": "Camps", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "ATC procedures"}
+    ],
+    "C": [
+      {"id": "res-c-001", "title": "NCC C Certificate Syllabus", "topic": "Complete Syllabus", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Official C Certificate syllabus"},
+      {"id": "res-c-002", "title": "Ceremonial Drill Advanced", "topic": "Drill", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Guard mounting and ceremonial drill"},
+      {"id": "res-c-003", "title": "Tactics and Strategy", "topic": "Tactics", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "Basic military tactics"},
+      {"id": "res-c-004", "title": "Advanced Navigation", "topic": "Navigation", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "GPS and bearing calculation"},
+      {"id": "res-c-005", "title": "Adventure Training", "topic": "Adventure", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "Rock climbing and survival skills"},
+      {"id": "res-c-006", "title": "Social Awareness", "topic": "Social Service", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Community service programs"},
+      {"id": "res-c-007", "title": "Defense Studies", "topic": "Defense", "source": "OFFICIAL", "url": "https://indiancc.nic.in/", "description": "Armed Forces organization"},
+      {"id": "res-c-008", "title": "Leadership in Action", "topic": "Leadership", "source": "PUBLIC", "url": "https://indiancc.nic.in/", "description": "Command exercises"}
+    ]
+  },
+  "can_manage": false
 }
