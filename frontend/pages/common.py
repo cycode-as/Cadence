@@ -17,13 +17,14 @@ TEMPLATES_DIR = FRONTEND_DIR / "templates"
 STATIC_DIR = FRONTEND_DIR / "static"
 FIXTURES_DIR = FRONTEND_DIR / "fixtures" / "mock_context"
 
-VALID_ROLES = {"CADET", "CADET_LEADER", "JUO", "ANO", "CO", "GUEST"}
+VALID_ROLES = {"CADET", "CADET_LEADER", "JUO", "ANO", "CO", "PARENT", "GUEST"}
 ROLE_DASHBOARD_MAP = {
     "CADET": "/dashboard/cadet",
     "CADET_LEADER": "/dashboard/leader",
     "JUO": "/dashboard/juo",
     "ANO": "/dashboard/ano",
     "CO": "/dashboard/co",
+    "PARENT": "/parent",
     "GUEST": "/",
 }
 IST_ZONE = ZoneInfo("Asia/Kolkata")
@@ -35,7 +36,7 @@ ROUTE_ACCESS = {
     "/login": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
     "/mfa/verify": ["ANO", "CO"],
     "/mfa/setup": ["ANO", "CO"],
-    "/exam-resources": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/exam-resources": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO", "PARENT"],
     "/errors/*": ["GUEST", "CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
     
     # Dashboards
@@ -57,7 +58,7 @@ ROUTE_ACCESS = {
     "/leave": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
     
     # Notices
-    "/notices": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
+    "/notices": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO", "PARENT"],
     "/notices/new": ["JUO", "ANO", "CO"],
     
     # Reports
@@ -67,6 +68,10 @@ ROUTE_ACCESS = {
     "/admin/*": ["ANO", "CO"],
     "/change-password": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
     
+    
+    # Parent portal
+    "/parent": ["PARENT"],
+    "/parent/*": ["PARENT"],
     # Dev routes
     "/dev/*": ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"],
 }
