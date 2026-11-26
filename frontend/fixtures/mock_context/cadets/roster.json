@@ -1,1 +1,17 @@
-{"cadets": [], "allowed_actions": []}
+﻿{
+  "cadets": [
+    {"id": "usr-arjun-singh-2026-0142", "cadet_no": "NCC-2026-0142", "full_name": "Arjun Singh", "rank": "CADET", "company": "Alpha Coy", "squad": "Squad 1", "attendance_pct": 92, "status": "Active"},
+    {"id": "usr-kavya-singh-2025-0211", "cadet_no": "NCC-2025-0211", "full_name": "Kavya Singh", "rank": "LCPL", "company": "Bravo Coy", "squad": "Squad 2", "attendance_pct": 88, "status": "Active"},
+    {"id": "usr-vikram-singh-2024-0089", "cadet_no": "NCC-2024-0089", "full_name": "Vikram Singh", "rank": "SGT", "company": "Alpha Coy", "squad": "Squad 1", "attendance_pct": 95, "status": "Active"},
+    {"id": "usr-rahul-deshmukh-2023-0034", "cadet_no": "NCC-2023-0034", "full_name": "Rahul Deshmukh", "rank": "JUO", "company": "Alpha Coy", "squad": null, "attendance_pct": 97, "status": "Active"},
+    {"id": "usr-priya-sharma-2026-0158", "cadet_no": "NCC-2026-0158", "full_name": "Priya Sharma", "rank": "CADET", "company": "Alpha Coy", "squad": "Squad 1", "attendance_pct": 85, "status": "Active"},
+    {"id": "usr-amit-verma-2025-0193", "cadet_no": "NCC-2025-0193", "full_name": "Amit Verma", "rank": "CPL", "company": "Alpha Coy", "squad": "Squad 2", "attendance_pct": 90, "status": "Active"},
+    {"id": "usr-sneha-patel-2026-0172", "cadet_no": "NCC-2026-0172", "full_name": "Sneha Patel", "rank": "CADET", "company": "Bravo Coy", "squad": "Squad 1", "attendance_pct": 78, "status": "Active"},
+    {"id": "usr-ravi-kumar-2024-0105", "cadet_no": "NCC-2024-0105", "full_name": "Ravi Kumar", "rank": "CQMS", "company": "Bravo Coy", "squad": "Squad 3", "attendance_pct": 93, "status": "Active"}
+  ],
+  "companies": ["All Companies", "Alpha Coy", "Bravo Coy", "Charlie Coy"],
+  "ranks": ["All Ranks", "CADET", "LCPL", "CPL", "SGT", "CQMS", "CSM", "JUO", "SUO"],
+  "statuses": ["All", "Active", "On Leave", "Inactive"],
+  "total_count": 142,
+  "allowed_actions": ["EXPORT", "VIEW"]
+}

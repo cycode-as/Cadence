@@ -1,11 +1,44 @@
-{% extends "base.html" %}
-{% block title %}Camps ? CADENCE{% endblock %}
+﻿{% extends "base.html" %}
+{% block title %}Camps & Training — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
-  <h1 class="text-2xl font-bold">Camps & Training</h1>
-  <div class="tabs tabs-boxed"><a class="tab tab-active">Upcoming</a><a class="tab">Ongoing</a><a class="tab">Past</a></div>
+  <div class="flex items-center justify-between">
+    <h1 class="text-2xl font-bold">Camps & Training</h1>
+    {% if can_nominate %}<a href="/camps/nominations" class="btn btn-sm btn-cadence">Manage Nominations</a>{% endif %}
+  </div>
+  
+  <div class="tabs tabs-boxed">
+    {% for filter in filters %}<a class="tab {% if loop.first %}tab-active{% endif %}">{{ filter }}</a>{% endfor %}
+  </div>
+  
   <div class="grid gap-4">
-    <div class="cadence-card p-5"><h3 class="font-bold">Annual Training Camp 2026</h3><p class="text-sm text-[var(--cadence-muted)]">Dehradun ? 15-24 Dec 2026</p><a href="/camps/atc-2026" class="btn btn-sm btn-cadence mt-2">View Details</a></div>
+    {% for camp in camps %}
+    <div class="cadence-card p-5">
+      <div class="flex items-start justify-between mb-3">
+        <div class="flex-1">
+          <div class="flex items-center gap-2 mb-1">
+            <h3 class="font-bold text-lg">{{ camp.name }}</h3>
+            <span class="badge badge-sm badge-khaki">{{ camp.type }}</span>
+          </div>
+          <div class="flex gap-4 text-sm text-[var(--cadence-muted)] mb-2">
+            <span>📍 {{ camp.venue_name }}</span>
+            <span>📅 {{ camp.start_date | format_ist('%d %b') }} - {{ camp.end_date | format_ist('%d %b %Y') }}</span>
+            <span>⏱️ {{ camp.duration_days }} days</span>
+          </div>
+          <p class="text-sm">{{ camp.district }}, {{ camp.state }}</p>
+        </div>
+        <div class="text-right">
+          <div class="text-sm font-semibold">{{ camp.registered_count }}/{{ camp.capacity }}</div>
+          <div class="text-xs text-[var(--cadence-muted)]">registered</div>
+        </div>
+      </div>
+      
+      <div class="flex gap-2">
+        <a href="/camps/{{ camp.id }}" class="btn btn-sm btn-cadence">View Details</a>
+        {% if can_register and camp.status == "Upcoming" %}<a href="/camps/{{ camp.id }}/register" class="btn btn-sm btn-outline">Register</a>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
   </div>
 </div>
 {% endblock %}
