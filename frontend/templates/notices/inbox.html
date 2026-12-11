@@ -8,21 +8,17 @@
     <a href="/notices/new" class="btn btn-cadence">Create Notice</a>
     {% endif %}
   </div>
-  <div id="notice-list">
-    {% for notice in items %}
-    <div class="cadence-card p-4 mb-3 {% if not notice.read %}border-l-4 border-l-amber-500{% endif %}">
-      <div class="flex justify-between items-start gap-4">
-        <div class="flex-1">
-          <h3 class="font-semibold">{{ notice.title }}</h3>
-          <p class="text-sm text-[var(--cadence-muted)] mt-1">{{ notice.content }}</p>
-          <p class="text-xs text-[var(--cadence-muted)] mt-2">{{ notice.created_at | format_ist('%d %b %Y %H:%M IST') }}</p>
-        </div>
-        {% if not notice.read %}
-        <span class="badge badge-warning badge-sm">Unread</span>
-        {% endif %}
-      </div>
+  <div id="notice-list" hx-trigger="notice.created from:body" hx-get="/fragments/notices/list" hx-swap="outerHTML">
+    {% if items | length == 0 %}
+    {% from 'components/empty_state.html' import render_empty_state %}
+    <div class="cadence-card p-8 text-center">
+      {{ render_empty_state('No notices posted yet') }}
     </div>
+    {% else %}
+    {% for notice in items %}
+      {% include "fragments/notices/card.html" %}
     {% endfor %}
+    {% endif %}
   </div>
 </div>
 {% endblock %}

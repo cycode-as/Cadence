@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 import pyotp
+from database.models import Role, User
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, RedirectResponse
+from frontend.pages.common import ROLE_DASHBOARD_MAP, templates
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
 from core.config import settings
 from core.csrf import ensure_csrf_cookie
 from core.database import get_db
@@ -14,12 +21,6 @@ from core.security import (
     needs_rehash,
     verify_password,
 )
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy.orm import Session
-
-from database.models import Role, User
-from frontend.pages.common import ROLE_DASHBOARD_MAP, templates
 from modules.auth.schemas import (
     ChangePasswordRequest,
     LoginRequest,
@@ -53,6 +54,8 @@ def _is_json_request(request: Request) -> bool:
 
 
 def _issue_mfa_pending_cookie(response: Response, user: User) -> None:
+    response.delete_cookie("access_token")
+    response.delete_cookie("refresh_token")
     token = create_mfa_pending_token(
         subject=str(user.id),
         role=user.role.value if hasattr(user.role, "value") else str(user.role),
@@ -197,7 +200,13 @@ async def login(
 
     # JSON API flow
     body = await request.json()
-    payload = LoginRequest.model_validate(body)
+    try:
+        payload = LoginRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.errors(),
+        ) from exc
     user = authenticate_user(
         db,
         email=payload.email,

@@ -1,0 +1,10 @@
+<div id="roster-table-container">
+  {% from 'components/data_table.html' import render_data_table %}
+  {{ render_data_table(columns=[
+    {'key': 'cadet_no', 'label': 'Cadet No'},
+    {'key': 'full_name', 'label': 'Name'},
+    {'key': 'rank', 'label': 'Rank'},
+    {'key': 'squad', 'label': 'Squad'},
+    {'key': 'actions', 'label': 'Actions', 'sortable': false}
+  ], rows=cadets, options={'id': 'roster-table', 'empty_message': 'No cadets match your search criteria'}) }}
+</div>

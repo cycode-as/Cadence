@@ -3,16 +3,10 @@
 from __future__ import annotations
 
 import csv
+import html
 import io
+from datetime import date, datetime
 from typing import Any
-
-from core.database import get_db
-from core.dependencies import get_current_user, require_roles
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import HTMLResponse, JSONResponse
-from policy.permissions import enforce_scope
-from realtime.websocket import publish
-from sqlalchemy.orm import Session
 
 from database.base import new_uuid, utc_now
 from database.models import (
@@ -32,7 +26,14 @@ from database.models import (
     Squad,
     User,
 )
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import HTMLResponse, JSONResponse
 from frontend.pages.common import templates
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from core.database import get_db
+from core.dependencies import get_current_user, require_roles
 from modules.attendance.schemas import (
     ApproveAttendanceRequest,
     CorrectRecordRequest,
@@ -63,12 +64,14 @@ from modules.leave.service import (
     review_leave_request,
 )
 from modules.notices.schemas import NoticeCreateRequest
-from modules.notices.service import create_notice, list_notices, mark_notice_read
+from modules.notices.service import create_notice, get_notice, list_notices, mark_notice_read
 from modules.reports.service import (
     export_attendance_csv,
     get_attendance_summary,
     get_leave_summary,
 )
+from policy.permissions import enforce_scope
+from realtime.websocket import publish
 
 router = APIRouter(prefix="/api", tags=["Contract API"])
 
@@ -240,12 +243,61 @@ def api_list_parades(
 
 
 @router.post("/parades", status_code=status.HTTP_201_CREATED)
-def api_create_parade(
-    payload: ParadeCreateRequest,
+async def api_create_parade(
+    request: Request,
     current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ):
-    return create_parade(db, current_user, payload)
+    content_type = request.headers.get("content-type", "").lower()
+    is_htmx = _is_htmx(request)
+    try:
+        if "application/json" in content_type:
+            body = await request.json()
+            payload = ParadeCreateRequest.model_validate(body)
+        else:
+            form = await request.form()
+            raw_date = str(form.get("date") or "").strip()
+            if len(raw_date) == 10:
+                raw_date = f"{raw_date}T06:30:00"
+            payload = ParadeCreateRequest(
+                title=str(form.get("title") or "").strip(),
+                date=datetime.fromisoformat(raw_date) if raw_date else "",  # type: ignore[arg-type]
+                squad_id=str(form.get("squad_id") or "").strip() or None,
+            )
+    except (ValidationError, ValueError) as exc:
+        if is_htmx:
+            return HTMLResponse(
+                '<div role="alert" class="alert alert-error text-sm">'
+                "<span>Please provide a valid parade title (min 3 chars) and date/time.</span>"
+                "</div>"
+            )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    try:
+        created = create_parade(db, current_user, payload)
+    except HTTPException as exc:
+        if is_htmx:
+            msg = html.escape(str(exc.detail or "Could not create parade."))
+            return HTMLResponse(
+                f'<div role="alert" class="alert alert-error text-sm"><span>{msg}</span></div>'
+            )
+        raise
+
+    await publish(
+        event="attendance.updated",
+        scope_type="SQUAD" if created.squad_id else "UNIT",
+        scope_id=created.squad_id or current_user.unit_id or "",
+        entity="parade",
+        entity_id=created.id,
+        actor_id=current_user.id,
+    )
+    if is_htmx:
+        resp = Response(status_code=200)
+        resp.headers["HX-Redirect"] = "/attendance/review"
+        return resp
+    return created
 
 
 @router.get("/attendance/sheets/{sheet_id}")
@@ -876,10 +928,29 @@ async def api_create_notice(
 @router.post("/notices/{notice_id}/read")
 def api_mark_notice_read(
     notice_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return mark_notice_read(db, current_user, notice_id)
+    res = mark_notice_read(db, current_user, notice_id)
+    if _is_htmx(request):
+        notice = get_notice(db, current_user, notice_id)
+        csrf_token = request.cookies.get("csrf_token") or ""
+        return templates.TemplateResponse(
+            request,
+            "fragments/notices/card.html",
+            {
+                "notice": {
+                    "id": notice.id,
+                    "title": notice.title,
+                    "content": notice.body,
+                    "created_at": notice.created_at.isoformat() if notice.created_at else "",
+                    "read": True,
+                },
+                "csrf_token": csrf_token,
+            },
+        )
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -890,26 +961,38 @@ def api_mark_notice_read(
 @router.get("/reports/attendance")
 def api_reports_attendance(
     format: str = Query("json"),
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
+    level: str | None = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     if format.lower() == "csv":
-        csv_text = export_attendance_csv(db, current_user)
+        csv_text = export_attendance_csv(
+            db, current_user, from_date=from_date, to_date=to_date, level=level
+        )
         return Response(
             content=csv_text,
             media_type="text/csv",
             headers={"Content-Disposition": "attachment; filename=cadence_attendance_report.csv"},
         )
-    return get_attendance_summary(db, current_user)
+    return get_attendance_summary(
+        db, current_user, from_date=from_date, to_date=to_date, level=level
+    )
 
 
 @router.get("/reports/leave-stats")
 def api_reports_leave_stats(
     format: str = Query("json"),
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
+    level: str | None = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    summary = get_leave_summary(db, current_user)
+    summary = get_leave_summary(
+        db, current_user, from_date=from_date, to_date=to_date, level=level
+    )
     if format.lower() == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -918,7 +1001,7 @@ def api_reports_leave_stats(
         )
         writer.writerow(
             [
-                summary.unit_id,
+                current_user.unit_id or "",
                 summary.total_requests,
                 summary.pending_count,
                 summary.reviewed_count,

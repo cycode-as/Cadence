@@ -2,8 +2,9 @@
 
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
 from database.models import Role
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class UserBrief(BaseModel):
@@ -53,9 +54,17 @@ class UserBrief(BaseModel):
 class LoginRequest(BaseModel):
     """User login request payload."""
 
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=255)
     password: str
     mfa_code: str | None = None
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_syntax(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if "@" not in clean or "." not in clean.split("@", 1)[-1]:
+            raise ValueError("Invalid email address format")
+        return clean
 
 
 class TokenResponse(BaseModel):

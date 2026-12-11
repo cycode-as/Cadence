@@ -5,14 +5,37 @@
   <h1 class="text-2xl font-bold mb-6">My Attendance History</h1>
   <div class="cadence-card p-6 mb-6">
     {% from 'components/chart_card.html' import render_chart_card %}
+    {% set history_cfg = (charts.attendance_history if (charts is defined and charts.attendance_history is defined) else {"type": "bar", "labels": ["Overall"], "datasets": [{"label": "Attendance %", "data": [attendance_pct | default(0)]}]}) %}
+    {% set summary_counts = counts if (counts is defined and counts) else {} %}
     {{ render_chart_card(
-      title="Attendance Percentage",
       chart_id="attendance-chart",
-      chart_type="bar",
-      height="200px",
-      data={"labels": ["Jan", "Feb", "Mar"], "datasets": [{"label": "Attendance %", "data": [92, 88, 95]}]}
+      title="My Attendance Trend",
+      subtitle="Computed from recorded parade attendance",
+      chart_config=history_cfg,
+      height_class="h-56"
     ) }}
-    <p class="text-center mt-4"><span class="text-3xl font-bold">{{ attendance_pct }}%</span> overall</p>
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4 text-center">
+      <div class="p-2 rounded bg-base-200">
+        <div class="text-2xl font-bold">{{ attendance_pct }}%</div>
+        <div class="text-[11px] text-[var(--cadence-muted)]">Overall</div>
+      </div>
+      <div class="p-2 rounded bg-base-200">
+        <div class="text-lg font-bold">{{ summary_counts.get('PRESENT', 0) }}</div>
+        <div class="text-[11px] text-[var(--cadence-muted)]">Present</div>
+      </div>
+      <div class="p-2 rounded bg-base-200">
+        <div class="text-lg font-bold">{{ summary_counts.get('LATE', 0) }}</div>
+        <div class="text-[11px] text-[var(--cadence-muted)]">Late</div>
+      </div>
+      <div class="p-2 rounded bg-base-200">
+        <div class="text-lg font-bold">{{ summary_counts.get('LEAVE', 0) }}</div>
+        <div class="text-[11px] text-[var(--cadence-muted)]">Leave</div>
+      </div>
+      <div class="p-2 rounded bg-base-200">
+        <div class="text-lg font-bold">{{ summary_counts.get('ABSENT', 0) }}</div>
+        <div class="text-[11px] text-[var(--cadence-muted)]">Absent</div>
+      </div>
+    </div>
   </div>
   {% from 'components/data_table.html' import render_data_table %}
   {{ render_data_table(columns=[
@@ -20,6 +43,6 @@
     {'key': 'date', 'label': 'Date'},
     {'key': 'status', 'label': 'Status'},
     {'key': 'remark', 'label': 'Remark'}
-  ], rows=items) }}
+  ], rows=items, options={'empty_message': 'No attendance records recorded yet'}) }}
 </div>
 {% endblock %}

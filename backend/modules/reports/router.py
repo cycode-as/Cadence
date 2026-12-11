@@ -1,7 +1,9 @@
 """FastAPI Router for Reports and CSV Exports."""
 
+from datetime import date
+
 from database.models import User
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -23,20 +25,28 @@ router = APIRouter(prefix="/reports", tags=["Reports & Analytics"])
 
 @router.get("/attendance", response_model=AttendanceSummaryResponse)
 def get_attendance_report(
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
+    level: str | None = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AttendanceSummaryResponse:
     """Retrieve unit/squad attendance summary metrics."""
-    return get_attendance_summary(db, current_user)
+    return get_attendance_summary(
+        db, current_user, from_date=from_date, to_date=to_date, level=level
+    )
 
 
 @router.get("/leave", response_model=LeaveSummaryResponse)
 def get_leave_report(
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
+    level: str | None = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> LeaveSummaryResponse:
     """Retrieve leave statistics."""
-    return get_leave_summary(db, current_user)
+    return get_leave_summary(db, current_user, from_date=from_date, to_date=to_date, level=level)
 
 
 @router.get("/participation", response_model=ParticipationReportResponse)
@@ -50,11 +60,16 @@ def get_participation_summary(
 
 @router.get("/attendance/export")
 def download_attendance_csv(
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
+    level: str | None = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     """Download attendance dataset formatted as CSV."""
-    csv_content = export_attendance_csv(db, current_user)
+    csv_content = export_attendance_csv(
+        db, current_user, from_date=from_date, to_date=to_date, level=level
+    )
     return Response(
         content=csv_content,
         media_type="text/csv",

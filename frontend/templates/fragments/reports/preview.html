@@ -1,0 +1,85 @@
+<div id="reports-preview-container" class="space-y-6">
+  {% if error_message %}
+  <div role="alert" class="alert alert-error text-sm">
+    <span>{{ error_message }}</span>
+  </div>
+  {% elif attendance_summary %}
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <section class="cadence-card p-5" aria-labelledby="att-report-summary">
+      <h2 id="att-report-summary" class="text-base font-bold mb-3">Attendance Summary</h2>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ attendance_summary.attendance_rate }}%</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Rate</div>
+        </div>
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ attendance_summary.total_parades }}</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Parades</div>
+        </div>
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ attendance_summary.present_count }}</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Present</div>
+        </div>
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ attendance_summary.absent_count }}</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Absent</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cadence-card p-5" aria-labelledby="leave-report-summary">
+      <h2 id="leave-report-summary" class="text-base font-bold mb-3">Leave Summary</h2>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ leave_summary.total_requests }}</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Total</div>
+        </div>
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ leave_summary.pending_count }}</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Pending</div>
+        </div>
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ leave_summary.approved_count }}</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Approved</div>
+        </div>
+        <div class="p-2 rounded bg-base-200">
+          <div class="text-lg font-bold">{{ leave_summary.rejected_count }}</div>
+          <div class="text-[11px] text-[var(--cadence-muted)]">Rejected</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  {% if attendance_summary.squad_summaries %}
+  <section class="cadence-card p-5">
+    <h3 class="text-sm font-bold mb-3">Squad Breakdown</h3>
+    <div class="overflow-x-auto">
+      <table class="table table-sm w-full">
+        <thead>
+          <tr>
+            <th>Squad</th>
+            <th>Records</th>
+            <th>Present</th>
+            <th>Absent</th>
+            <th>Leave</th>
+            <th>Rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sq in attendance_summary.squad_summaries %}
+          <tr>
+            <td class="font-medium">{{ sq.squad_name }}</td>
+            <td>{{ sq.total_records }}</td>
+            <td>{{ sq.present_count }}</td>
+            <td>{{ sq.absent_count }}</td>
+            <td>{{ sq.on_leave_count }}</td>
+            <td>{{ sq.attendance_rate }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>

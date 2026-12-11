@@ -2,26 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
-
-from core.csrf import ensure_csrf_cookie
-from core.database import get_db
-from core.dependencies import get_current_user
-from core.security import TOKEN_TYPE_ACCESS, decode_token
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
-from modules.auth.service import setup_mfa
-from modules.contract_api.router import (
-    _compute_pct_for_records,
-    _sheet_timeline,
-    build_sheet_view_model,
-)
-from modules.leave.service import get_leave_request, list_leave_requests
-from modules.notices.service import get_notice, list_notices
-from modules.org.service import get_bell_counts, list_audit_logs, list_cadets, list_exam_resources
-from policy.permissions import enforce_scope
-from realtime.websocket import manager
-from sqlalchemy.orm import Session
+from urllib.parse import urlencode
 
 from database.models import (
     ApprovalStep,
@@ -36,13 +19,36 @@ from database.models import (
     Notice,
     NoticeReceipt,
     Parade,
+    Rank,
     Role,
     SheetStatus,
     Squad,
     Unit,
     User,
 )
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse
 from frontend.pages.common import ROLE_DASHBOARD_MAP, templates
+from sqlalchemy.orm import Session
+
+from core.csrf import ensure_csrf_cookie
+from core.database import get_db
+from core.dependencies import get_current_user
+from core.security import TOKEN_TYPE_ACCESS, decode_token
+from modules.auth.service import setup_mfa
+from modules.contract_api.router import (
+    _compute_pct_for_records,
+    _sheet_timeline,
+    build_sheet_view_model,
+)
+from modules.leave.service import get_leave_request, list_leave_requests
+from modules.notices.service import get_notice, list_notices
+from modules.org.service import get_bell_counts, list_audit_logs, list_cadets, list_exam_resources
+from modules.reports.service import get_attendance_summary, get_leave_summary
+from modules.tasks.schemas import TaskPriority, TaskStatus
+from modules.tasks.service import get_task, list_tasks
+from policy.permissions import enforce_scope
+from realtime.websocket import manager
 
 router = APIRouter(tags=["Frontend Pages"])
 
@@ -85,19 +91,18 @@ def _get_optional_user(request: Request, db: Session) -> User | None:
 
 
 def _get_mfa_or_active_user(request: Request, db: Session) -> User | None:
-    user = _get_optional_user(request, db)
-    if user:
-        return user
     pending = request.cookies.get("mfa_pending")
-    if not pending:
-        return None
-    try:
-        payload = decode_token(pending, expected_type="mfa_pending")
-        sub = payload.get("sub")
-        if sub:
-            return db.query(User).filter(User.id == str(sub), User.is_active.is_(True)).first()
-    except Exception:
-        return None
+    if pending:
+        try:
+            payload = decode_token(pending, expected_type="mfa_pending")
+            sub = payload.get("sub")
+            if sub:
+                u = db.query(User).filter(User.id == str(sub), User.is_active.is_(True)).first()
+                if u:
+                    return u
+        except Exception:
+            pass
+    return _get_optional_user(request, db)
     return None
 
 
@@ -114,6 +119,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
             },
             {"label": "Apply Leave", "href": "/leave/apply", "active_prefix": "/leave/apply"},
             {"label": "My Leave Requests", "href": "/leave", "active_prefix": "/leave"},
+            {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {
                 "label": "Exam Resources",
@@ -135,6 +141,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "badge": pending,
             },
             {"label": "Leave Queue", "href": "/leave", "active_prefix": "/leave"},
+            {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {
                 "label": "Exam Resources",
@@ -152,6 +159,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "badge": pending,
             },
             {"label": "Leave Queue", "href": "/leave", "active_prefix": "/leave"},
+            {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {"label": "Publish Notice", "href": "/notices/new", "active_prefix": "/notices/new"},
             {"label": "Reports", "href": "/reports", "active_prefix": "/reports"},
@@ -171,6 +179,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "badge": pending,
             },
             {"label": "Leave Approvals", "href": "/leave", "active_prefix": "/leave"},
+            {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {"label": "Publish Notice", "href": "/notices/new", "active_prefix": "/notices/new"},
             {"label": "Roster", "href": "/admin/roster", "active_prefix": "/admin/roster"},
@@ -202,6 +211,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "href": "/attendance/review",
                 "active_prefix": "/attendance",
             },
+            {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {"label": "Publish Notice", "href": "/notices/new", "active_prefix": "/notices/new"},
             {
@@ -1240,8 +1250,18 @@ def attendance_review_page(request: Request, db: Session = Depends(get_db)):
     elif role == "ANO" and user.contingent_id:
         q = q.filter(AttendanceSheet.contingent_id == user.contingent_id)
 
+    sheets = q.order_by(AttendanceSheet.created_at.desc()).all()
+    submitter_ids = {s.submitted_by_id for s in sheets if s.submitted_by_id}
+    submitter_map = (
+        {
+            u.id: u.full_name
+            for u in db.query(User).filter(User.id.in_(submitter_ids)).all()
+        }
+        if submitter_ids
+        else {}
+    )
     items = []
-    for s in q.order_by(AttendanceSheet.created_at.desc()).all():
+    for s in sheets:
         st = s.status.value if hasattr(s.status, "value") else str(s.status)
         view_mode = "marking" if st == "DRAFT" and role == "CADET_LEADER" else "approval"
         items.append(
@@ -1249,7 +1269,9 @@ def attendance_review_page(request: Request, db: Session = Depends(get_db)):
                 "id": s.id,
                 "parade": s.parade.title if s.parade else "Parade",
                 "squad": s.squad.name if s.squad else "Squad",
-                "submitted_by": s.submitted_by.full_name if s.submitted_by else "Pending",
+                "submitted_by": submitter_map.get(s.submitted_by_id, "Pending")
+                if s.submitted_by_id
+                else "Pending",
                 "status": st,
                 "actions": (
                     f'<a href="/attendance/sheet/{s.id}?view={view_mode}" '
@@ -1257,7 +1279,30 @@ def attendance_review_page(request: Request, db: Session = Depends(get_db)):
                 ),
             }
         )
-    return _render_page(request, "attendance/review_list.html", db, user, extra={"items": items})
+    squads_q = db.query(Squad).filter(Squad.unit_id == user.unit_id)
+    if role == "CADET_LEADER" and cp:
+        squads_q = squads_q.filter(Squad.id == cp.squad_id)
+    elif role == "JUO" and cp:
+        squads_q = squads_q.filter(Squad.company_id == cp.company_id)
+    elif role == "ANO" and user.contingent_id:
+        squads_q = squads_q.filter(Squad.contingent_id == user.contingent_id)
+    scoped_squads = [
+        {"id": sq.id, "name": sq.name}
+        for sq in squads_q.order_by(Squad.name.asc()).all()
+    ]
+
+    return _render_page(
+        request,
+        "attendance/review_list.html",
+        db,
+        user,
+        extra={
+            "items": items,
+            "can_create_parade": role in {"JUO", "ANO", "CO"},
+            "squads": scoped_squads,
+            "default_parade_date": datetime.now().strftime("%Y-%m-%dT06:30"),
+        },
+    )
 
 
 @router.get("/attendance/history", response_class=HTMLResponse)
@@ -1276,18 +1321,69 @@ def attendance_history_page(request: Request, db: Session = Depends(get_db)):
         if cp
         else []
     )
-    pct = _compute_pct_for_records(recs) if recs else 100.0
+    pct = _compute_pct_for_records(recs) if recs else 0.0
+    counts = {"PRESENT": 0, "ABSENT": 0, "LEAVE": 0, "LATE": 0}
     items = []
+    chronological: list[tuple[date, str, str]] = []
     for r in recs:
         parade = r.sheet.parade if r.sheet else None
+        st = r.status.value if hasattr(r.status, "value") else str(r.status)
+        if st in counts:
+            counts[st] += 1
+        rec_date = (
+            parade.parade_date
+            if parade and parade.parade_date
+            else (r.created_at.date() if r.created_at else date.today())
+        )
+        p_title = parade.title if parade else "Parade"
+        chronological.append((rec_date, p_title, st))
         items.append(
             {
-                "parade": parade.title if parade else "Parade",
+                "parade": p_title,
                 "date": parade.parade_date.isoformat() if parade and parade.parade_date else "",
-                "status": r.status.value if hasattr(r.status, "value") else str(r.status),
+                "status": st,
                 "remark": r.remarks or "",
             }
         )
+
+    chronological.sort(key=lambda entry: entry[0])
+    attended_statuses = {"PRESENT", "LATE"}
+    month_buckets: dict[str, dict[str, Any]] = {}
+    for rec_date, _p_title, st in chronological:
+        ym_key = rec_date.strftime("%Y-%m")
+        if ym_key not in month_buckets:
+            month_buckets[ym_key] = {
+                "label": rec_date.strftime("%b %Y"),
+                "attended": 0,
+                "total": 0,
+            }
+        month_buckets[ym_key]["total"] += 1
+        if st in attended_statuses:
+            month_buckets[ym_key]["attended"] += 1
+
+    if not chronological:
+        chart_labels = ["No Parades Recorded"]
+        chart_data = [0.0]
+        chart_label = "Attendance %"
+    elif len(month_buckets) >= 2:
+        ordered_months = sorted(month_buckets.keys())
+        chart_labels = [month_buckets[k]["label"] for k in ordered_months]
+        chart_data = [
+            round(month_buckets[k]["attended"] / month_buckets[k]["total"] * 100.0, 1)
+            for k in ordered_months
+        ]
+        chart_label = "Monthly Attendance %"
+    else:
+        chart_labels = []
+        chart_data = []
+        attended_running = 0
+        for idx, (rec_date, p_title, st) in enumerate(chronological[-10:], start=1):
+            if st in attended_statuses:
+                attended_running += 1
+            chart_labels.append(f"{p_title[:14]} ({rec_date.strftime('%d %b')})")
+            chart_data.append(round(attended_running / idx * 100.0, 1))
+        chart_label = "Cumulative Attendance %"
+
     return _render_page(
         request,
         "attendance/history.html",
@@ -1295,14 +1391,14 @@ def attendance_history_page(request: Request, db: Session = Depends(get_db)):
         user,
         extra={
             "attendance_pct": pct,
+            "counts": counts,
             "items": items,
             "charts": {
                 "attendance_history": {
                     "type": "bar",
-                    "labels": [i["parade"][:15] for i in items[:6]] or ["Overall"],
-                    "datasets": [
-                        {"label": "Attendance %", "data": [pct] * max(1, min(6, len(items)))}
-                    ],
+                    "labels": chart_labels,
+                    "datasets": [{"label": chart_label, "data": chart_data}],
+                    "suggested_max": 100,
                 }
             },
         },
@@ -1523,6 +1619,137 @@ def notice_detail_api(notice_id: str, request: Request, db: Session = Depends(ge
 
 
 # ---------------------------------------------------------------------------
+# Tasks Pages (with JSON compatibility on /tasks and /tasks/{id})
+# ---------------------------------------------------------------------------
+
+
+@router.get("/tasks")
+def tasks_page_or_api(
+    request: Request,
+    status_filter: str | None = Query(None, alias="status"),
+    db: Session = Depends(get_db),
+):
+    if not _wants_html(request):
+        user = get_current_user(
+            token=(
+                request.headers.get("authorization", "").split(" ", 1)[1].strip()
+                if request.headers.get("authorization", "").lower().startswith("bearer ")
+                else request.cookies.get("access_token")
+            ),
+            db=db,
+        )
+        return list_tasks(db, user, status_filter=status_filter)
+
+    user, err = _require_auth_or_redirect(
+        request, db, {"CADET", "CADET_LEADER", "JUO", "ANO", "CO"}
+    )
+    if err:
+        return err
+
+    clean_status = (status_filter or "").strip().upper() or None
+    tasks = list_tasks(db, user, status_filter=clean_status)
+    role = _role_str(user)
+    cp = getattr(user, "cadet_profile", None)
+    can_create_task = role in {"CADET_LEADER", "JUO", "ANO", "CO"}
+
+    squads = []
+    assignees = []
+    if can_create_task:
+        sq_q = db.query(Squad).filter(Squad.unit_id == user.unit_id)
+        if role == "CADET_LEADER" and cp:
+            sq_q = sq_q.filter(Squad.id == cp.squad_id)
+        elif role == "JUO" and cp:
+            sq_q = sq_q.filter(Squad.company_id == cp.company_id)
+        elif role == "ANO" and user.contingent_id:
+            sq_q = sq_q.filter(Squad.contingent_id == user.contingent_id)
+        squads = [{"id": s.id, "name": s.name} for s in sq_q.order_by(Squad.name.asc()).all()]
+
+        cp_q = db.query(CadetProfile).filter(CadetProfile.unit_id == user.unit_id)
+        if role == "CADET_LEADER" and cp:
+            cp_q = cp_q.filter(CadetProfile.squad_id == cp.squad_id)
+        elif role == "JUO" and cp:
+            cp_q = cp_q.filter(CadetProfile.company_id == cp.company_id)
+        elif role == "ANO" and user.contingent_id:
+            cp_q = cp_q.filter(CadetProfile.contingent_id == user.contingent_id)
+        for profile in cp_q.order_by(CadetProfile.cadet_no.asc()).all():
+            if profile.user and profile.user.is_active:
+                assignees.append(
+                    {
+                        "user_id": profile.user.id,
+                        "full_name": profile.user.full_name,
+                        "cadet_no": profile.cadet_no,
+                        "squad_name": profile.squad.name if profile.squad else "",
+                    }
+                )
+
+    return _render_page(
+        request,
+        "tasks/list.html",
+        db,
+        user,
+        extra={
+            "tasks": tasks,
+            "active_status": clean_status or "ALL",
+            "status_choices": [s.value for s in TaskStatus],
+            "priority_choices": [p.value for p in TaskPriority],
+            "can_create_task": can_create_task,
+            "squads": squads,
+            "assignees": assignees,
+            "default_due_date": date.today().isoformat(),
+        },
+    )
+
+
+@router.get("/tasks/{task_id}")
+def task_detail_or_api(
+    task_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    if not _wants_html(request):
+        user = get_current_user(
+            token=(
+                request.headers.get("authorization", "").split(" ", 1)[1].strip()
+                if request.headers.get("authorization", "").lower().startswith("bearer ")
+                else request.cookies.get("access_token")
+            ),
+            db=db,
+        )
+        return get_task(db, user, task_id)
+
+    user, err = _require_auth_or_redirect(
+        request, db, {"CADET", "CADET_LEADER", "JUO", "ANO", "CO"}
+    )
+    if err:
+        return err
+
+    task = get_task(db, user, task_id)
+    role = _role_str(user)
+    cp = getattr(user, "cadet_profile", None)
+    user_squad = cp.squad_id if cp else None
+    is_assignee = (task.assignee_id == user.id) or (
+        task.assignee_id is None and user_squad is not None and task.squad_id == user_squad
+    )
+    is_open = task.status in {TaskStatus.TODO.value, TaskStatus.IN_PROGRESS.value}
+    can_start = is_assignee and task.status == TaskStatus.TODO.value
+    can_submit = is_assignee and is_open
+    can_review = role in {"CADET_LEADER", "JUO", "ANO", "CO"} and is_open
+
+    return _render_page(
+        request,
+        "tasks/detail.html",
+        db,
+        user,
+        extra={
+            "task": task,
+            "can_start": can_start,
+            "can_submit": can_submit,
+            "can_review": can_review,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
 # Exam Resources, Reports, Admin & Errors
 # ---------------------------------------------------------------------------
 
@@ -1545,23 +1772,158 @@ def exam_resources_page(request: Request, db: Session = Depends(get_db)):
     )
 
 
+def _reports_context(
+    db: Session,
+    user: User,
+    from_raw: str | None = None,
+    to_raw: str | None = None,
+    level: str | None = None,
+) -> dict[str, Any]:
+    clean_from_str = (from_raw or "").strip()
+    clean_to_str = (to_raw or "").strip()
+    clean_level = (level or "").strip().lower() or "battalion"
+    parsed_from: date | None = None
+    parsed_to: date | None = None
+    err_msg: str | None = None
+
+    try:
+        if clean_from_str:
+            parsed_from = date.fromisoformat(clean_from_str)
+        if clean_to_str:
+            parsed_to = date.fromisoformat(clean_to_str)
+    except ValueError:
+        err_msg = "Invalid date format. Expected YYYY-MM-DD."
+
+    att_summary = None
+    leave_summary = None
+    if not err_msg:
+        try:
+            att_summary = get_attendance_summary(
+                db, user, from_date=parsed_from, to_date=parsed_to, level=clean_level
+            )
+            leave_summary = get_leave_summary(
+                db, user, from_date=parsed_from, to_date=parsed_to, level=clean_level
+            )
+        except HTTPException as exc:
+            err_msg = str(exc.detail)
+
+    q_params: list[tuple[str, str]] = [("format", "csv")]
+    if clean_from_str:
+        q_params.append(("from", clean_from_str))
+    if clean_to_str:
+        q_params.append(("to", clean_to_str))
+    if clean_level:
+        q_params.append(("level", clean_level))
+
+    return {
+        "from_date": clean_from_str,
+        "to_date": clean_to_str,
+        "level": clean_level,
+        "report_query": urlencode(q_params),
+        "attendance_summary": att_summary,
+        "leave_summary": leave_summary,
+        "error_message": err_msg,
+    }
+
+
 @router.get("/reports", response_class=HTMLResponse)
-def reports_page(request: Request, db: Session = Depends(get_db)):
+def reports_page(
+    request: Request,
+    from_date: str | None = Query(None, alias="from"),
+    to_date: str | None = Query(None, alias="to"),
+    level: str | None = None,
+    db: Session = Depends(get_db),
+):
     user, err = _require_auth_or_redirect(request, db, {"JUO", "ANO", "CO"})
     if err:
         return err
-    return _render_page(request, "reports/index.html", db, user)
+    return _render_page(
+        request,
+        "reports/index.html",
+        db,
+        user,
+        extra=_reports_context(db, user, from_date, to_date, level),
+    )
+
+
+@router.get("/fragments/reports/preview", response_class=HTMLResponse)
+def fragment_reports_preview(
+    request: Request,
+    from_date: str | None = Query(None, alias="from"),
+    to_date: str | None = Query(None, alias="to"),
+    level: str | None = None,
+    db: Session = Depends(get_db),
+):
+    user, err = _require_auth_or_redirect(request, db, {"JUO", "ANO", "CO"})
+    if err:
+        return err
+    return _render_page(
+        request,
+        "fragments/reports/preview.html",
+        db,
+        user,
+        extra=_reports_context(db, user, from_date, to_date, level),
+    )
+
+
+def _format_roster_rows(cadets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for c in cadets:
+        c["actions"] = f'<span class="badge badge-xs badge-outline">{c["role"]}</span>'
+    return cadets
 
 
 @router.get("/admin/roster", response_class=HTMLResponse)
-def admin_roster_page(request: Request, db: Session = Depends(get_db)):
+def admin_roster_page(
+    request: Request,
+    q: str | None = None,
+    rank: str | None = None,
+    db: Session = Depends(get_db),
+):
     user, err = _require_auth_or_redirect(request, db, {"JUO", "ANO", "CO"})
     if err:
         return err
-    cadets = list_cadets(db, user)
-    for c in cadets:
-        c["actions"] = f'<span class="badge badge-xs badge-outline">{c["role"]}</span>'
-    return _render_page(request, "admin/roster.html", db, user, extra={"cadets": cadets})
+    clean_q = (q or "").strip() or None
+    clean_rank = (rank or "").strip() or None
+    if clean_rank and clean_rank not in {r.value for r in Rank}:
+        clean_rank = None
+    cadets = _format_roster_rows(list_cadets(db, user, rank=clean_rank, q=clean_q))
+    ranks = [r.value for r in Rank if r != Rank.OFFICER]
+    return _render_page(
+        request,
+        "admin/roster.html",
+        db,
+        user,
+        extra={
+            "cadets": cadets,
+            "q": clean_q or "",
+            "rank": clean_rank or "",
+            "ranks": ranks,
+        },
+    )
+
+
+@router.get("/fragments/admin/roster", response_class=HTMLResponse)
+def fragment_admin_roster(
+    request: Request,
+    q: str | None = None,
+    rank: str | None = None,
+    db: Session = Depends(get_db),
+):
+    user, err = _require_auth_or_redirect(request, db, {"JUO", "ANO", "CO"})
+    if err:
+        return err
+    clean_q = (q or "").strip() or None
+    clean_rank = (rank or "").strip() or None
+    if clean_rank and clean_rank not in {r.value for r in Rank}:
+        clean_rank = None
+    cadets = _format_roster_rows(list_cadets(db, user, rank=clean_rank, q=clean_q))
+    return _render_page(
+        request,
+        "fragments/admin/roster_table.html",
+        db,
+        user,
+        extra={"cadets": cadets},
+    )
 
 
 @router.get("/admin/import", response_class=HTMLResponse)
@@ -1781,7 +2143,14 @@ def fragment_notices_list(request: Request, db: Session = Depends(get_db)):
         r.notice_id for r in db.query(NoticeReceipt).filter(NoticeReceipt.user_id == user.id).all()
     }
     items = [
-        {"id": n.id, "title": n.title, "content": n.body, "read": n.id in read_ids} for n in notices
+        {
+            "id": n.id,
+            "title": n.title,
+            "content": n.body,
+            "created_at": n.created_at.isoformat() if n.created_at else "",
+            "read": n.id in read_ids,
+        }
+        for n in notices
     ]
     return _render_page(request, "fragments/notices/list.html", db, user, extra={"items": items})
 

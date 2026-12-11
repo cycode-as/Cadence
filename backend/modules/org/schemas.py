@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from database.models.enums import ExamLevel, Rank, Role
 
@@ -17,7 +17,15 @@ class OrgNodeCreateRequest(BaseModel):
 
 class CadetCreateRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr
+    email: str = Field(min_length=3, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_syntax(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if "@" not in clean or "." not in clean.split("@", 1)[-1]:
+            raise ValueError("Invalid email address format")
+        return clean
     phone: str | None = None
     cadet_no: str = Field(min_length=3, max_length=32)
     rank: Rank = Rank.CADET
