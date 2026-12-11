@@ -16,3 +16,4 @@ python-multipart
 pydantic-settings
 python-dotenv
 sqlalchemy
+alembic>=1.14.0,<2.0
