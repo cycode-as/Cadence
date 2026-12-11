@@ -1,8 +1,16 @@
 """Integration tests for Reports and CSV Export."""
 
+import uuid
 from datetime import datetime, timezone
 
-from core.models import AttendanceRecord, AttendanceStatus, ParadeSession, PresenceStatus
+from database.models import (
+    AttendanceRecord,
+    AttendanceSheet,
+    AttendanceStatus,
+    Parade,
+    SheetStatus,
+)
+
 from tests.conftest import auth_headers_for
 
 
@@ -10,26 +18,43 @@ def test_attendance_and_leave_reports(client, seed_data, db_session):
     ano_headers = auth_headers_for(seed_data["ano"])
     cadet1 = seed_data["cadet1"]
 
-    # Seed an attendance record
-    parade = ParadeSession(
+    # Seed an attendance record using shared models
+    parade = Parade(
+        id=str(uuid.uuid4()),
         unit_id=seed_data["unit"].id,
-        squad_id=seed_data["squad1"].id,
+        contingent_id=seed_data["contingent"].id,
+        company_id=seed_data["company"].id,
         title="Battalion Drill",
-        date=datetime.now(timezone.utc),
-        status=AttendanceStatus.ANO_APPROVED,
+        parade_date=datetime.now(timezone.utc).date(),
+        scheduled_at=datetime.now(timezone.utc),
         created_by_id=seed_data["ano"].id,
     )
     db_session.add(parade)
     db_session.flush()
 
+    sheet = AttendanceSheet(
+        id=str(uuid.uuid4()),
+        unit_id=seed_data["unit"].id,
+        contingent_id=seed_data["contingent"].id,
+        company_id=seed_data["company"].id,
+        parade_id=parade.id,
+        squad_id=seed_data["squad1"].id,
+        status=SheetStatus.ANO_APPROVED,
+    )
+    db_session.add(sheet)
+    db_session.flush()
+
     record = AttendanceRecord(
-        session_id=parade.id,
-        cadet_id=cadet1.id,
-        status=PresenceStatus.PRESENT,
-        recorded_by_id=seed_data["ano"].id,
+        id=str(uuid.uuid4()),
+        unit_id=seed_data["unit"].id,
+        contingent_id=seed_data["contingent"].id,
+        sheet_id=sheet.id,
+        cadet_id=cadet1.cadet_profile.id,
+        status=AttendanceStatus.PRESENT,
+        marked_by_id=seed_data["ano"].id,
     )
     db_session.add(record)
-    db_session.flush()
+    db_session.commit()
 
     # 1. Fetch attendance report
     att_res = client.get("/reports/attendance", headers=ano_headers)
@@ -59,26 +84,43 @@ def test_attendance_csv_export(client, seed_data, db_session):
     cadet1 = seed_data["cadet1"]
 
     # Ensure attendance record exists
-    parade = ParadeSession(
+    parade = Parade(
+        id=str(uuid.uuid4()),
         unit_id=seed_data["unit"].id,
-        squad_id=seed_data["squad1"].id,
+        contingent_id=seed_data["contingent"].id,
+        company_id=seed_data["company"].id,
         title="Morning Drill for CSV",
-        date=datetime.now(timezone.utc),
-        status=AttendanceStatus.ANO_APPROVED,
+        parade_date=datetime.now(timezone.utc).date(),
+        scheduled_at=datetime.now(timezone.utc),
         created_by_id=seed_data["ano"].id,
     )
     db_session.add(parade)
     db_session.flush()
 
+    sheet = AttendanceSheet(
+        id=str(uuid.uuid4()),
+        unit_id=seed_data["unit"].id,
+        contingent_id=seed_data["contingent"].id,
+        company_id=seed_data["company"].id,
+        parade_id=parade.id,
+        squad_id=seed_data["squad1"].id,
+        status=SheetStatus.ANO_APPROVED,
+    )
+    db_session.add(sheet)
+    db_session.flush()
+
     record = AttendanceRecord(
-        session_id=parade.id,
-        cadet_id=cadet1.id,
-        status=PresenceStatus.PRESENT,
+        id=str(uuid.uuid4()),
+        unit_id=seed_data["unit"].id,
+        contingent_id=seed_data["contingent"].id,
+        sheet_id=sheet.id,
+        cadet_id=cadet1.cadet_profile.id,
+        status=AttendanceStatus.PRESENT,
         remarks="Full kit inspected",
-        recorded_by_id=seed_data["ano"].id,
+        marked_by_id=seed_data["ano"].id,
     )
     db_session.add(record)
-    db_session.flush()
+    db_session.commit()
 
     csv_res = client.get("/reports/attendance/export", headers=ano_headers)
     assert csv_res.status_code == 200

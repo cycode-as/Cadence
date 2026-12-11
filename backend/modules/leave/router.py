@@ -1,12 +1,11 @@
 """FastAPI Router for Leave Management."""
 
-
+from database.models import Role, User
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from core.database import get_db
 from core.dependencies import get_current_user, require_roles
-from core.models import LeaveStatus, Role, User
-from database.session import get_db
 from modules.leave.schemas import (
     LeaveApproveRequest,
     LeaveCreateRequest,
@@ -38,7 +37,7 @@ def submit_leave(
 
 @router.get("", response_model=list[LeaveResponse])
 def list_leaves(
-    status_filter: LeaveStatus | None = Query(None, alias="status"),
+    status_filter: str | None = Query(None, alias="status"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[LeaveResponse]:
@@ -48,7 +47,7 @@ def list_leaves(
 
 @router.get("/{id}", response_model=LeaveResponse)
 def get_leave(
-    id: int,
+    id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> LeaveResponse:
@@ -57,19 +56,21 @@ def get_leave(
 
 
 @router.post("/{id}/review", response_model=LeaveResponse)
+@router.post("/{id}/forward", response_model=LeaveResponse)
 def review_leave(
-    id: int,
+    id: str,
     payload: LeaveReviewRequest = LeaveReviewRequest(),
-    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.LEADER)),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.CADET_LEADER)),
     db: Session = Depends(get_db),
 ) -> LeaveResponse:
-    """Review a submitted leave request (Leader, JUO, ANO, CO)."""
+    """Review or forward a submitted leave request (Leader, JUO, ANO, CO)."""
     return review_leave_request(db, current_user, id, payload)
 
 
 @router.post("/{id}/approve", response_model=LeaveResponse)
+@router.post("/{id}/decide", response_model=LeaveResponse)
 def approve_leave(
-    id: int,
+    id: str,
     payload: LeaveApproveRequest = LeaveApproveRequest(),
     current_user: User = Depends(require_roles(Role.CO, Role.ANO)),
     db: Session = Depends(get_db),
@@ -80,9 +81,9 @@ def approve_leave(
 
 @router.post("/{id}/reject", response_model=LeaveResponse)
 def reject_leave(
-    id: int,
+    id: str,
     payload: LeaveRejectRequest,
-    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.LEADER)),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.CADET_LEADER)),
     db: Session = Depends(get_db),
 ) -> LeaveResponse:
     """Reject a leave request with mandatory rejection reason."""

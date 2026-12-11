@@ -1,12 +1,11 @@
 """FastAPI Router for Attendance and Parade Operations."""
 
-
+from database.models import Role, User
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from core.database import get_db
 from core.dependencies import get_current_user, require_roles
-from core.models import AttendanceStatus, Role, User
 from modules.attendance.schemas import (
     ApproveAttendanceRequest,
     AttendanceRecordResponse,
@@ -43,7 +42,7 @@ def create_parade_session(
 
 @router.get("/parades", response_model=list[ParadeResponse])
 def list_parades(
-    status_filter: AttendanceStatus | None = Query(None, alias="status"),
+    status_filter: str | None = Query(None, alias="status"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ParadeResponse]:
@@ -53,7 +52,7 @@ def list_parades(
 
 @router.get("/parades/{id}", response_model=ParadeDetailResponse)
 def get_parade(
-    id: int,
+    id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ParadeDetailResponse:
@@ -63,9 +62,9 @@ def get_parade(
 
 @router.post("/{id}/submit", response_model=ParadeDetailResponse)
 def submit_attendance(
-    id: int,
+    id: str,
     payload: SubmitAttendanceRequest,
-    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.LEADER)),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.CADET_LEADER)),
     db: Session = Depends(get_db),
 ) -> ParadeDetailResponse:
     """Submit squad-level attendance entries (Leader, JUO, ANO, CO)."""
@@ -74,7 +73,7 @@ def submit_attendance(
 
 @router.post("/{id}/review", response_model=ParadeResponse)
 def juo_review_attendance(
-    id: int,
+    id: str,
     payload: ReviewAttendanceRequest = ReviewAttendanceRequest(),
     current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
@@ -85,7 +84,7 @@ def juo_review_attendance(
 
 @router.post("/{id}/approve", response_model=ParadeResponse)
 def ano_approve_attendance(
-    id: int,
+    id: str,
     payload: ApproveAttendanceRequest = ApproveAttendanceRequest(),
     current_user: User = Depends(require_roles(Role.CO, Role.ANO)),
     db: Session = Depends(get_db),
@@ -96,7 +95,7 @@ def ano_approve_attendance(
 
 @router.post("/{id}/lock", response_model=ParadeResponse)
 def lock_parade_attendance(
-    id: int,
+    id: str,
     current_user: User = Depends(require_roles(Role.CO, Role.ANO)),
     db: Session = Depends(get_db),
 ) -> ParadeResponse:
@@ -106,8 +105,8 @@ def lock_parade_attendance(
 
 @router.patch("/{id}/records/{record_id}", response_model=AttendanceRecordResponse)
 def correct_record(
-    id: int,
-    record_id: int,
+    id: str,
+    record_id: str,
     payload: CorrectRecordRequest,
     current_user: User = Depends(require_roles(Role.CO, Role.ANO)),
     db: Session = Depends(get_db),

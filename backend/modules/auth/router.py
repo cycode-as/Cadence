@@ -1,13 +1,25 @@
-"""FastAPI Router for authentication and authorization workflows."""
+"""FastAPI Router for authentication and authorization workflows (JSON API + Browser Forms)."""
 
+from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy.orm import Session
-
+import pyotp
+from core.config import settings
+from core.csrf import ensure_csrf_cookie
 from core.database import get_db
 from core.dependencies import get_current_user, require_roles
-from core.models import Role, User
-from core.security import hash_password, verify_password
+from core.security import (
+    create_mfa_pending_token,
+    decode_token,
+    hash_password,
+    needs_rehash,
+    verify_password,
+)
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from database.models import Role, User
+from frontend.pages.common import ROLE_DASHBOARD_MAP, templates
 from modules.auth.schemas import (
     ChangePasswordRequest,
     LoginRequest,
@@ -19,31 +31,182 @@ from modules.auth.schemas import (
     UserBrief,
 )
 from modules.auth.service import (
+    OtpPurpose,
     authenticate_user,
+    generate_otp,
     issue_tokens,
     revoke_tokens,
     rotate_refresh_token,
     setup_mfa,
     verify_and_enable_mfa,
+    verify_otp,
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
-@router.post("/login", response_model=TokenResponse)
-def login(
-    payload: LoginRequest,
+def _is_json_request(request: Request) -> bool:
+    ct = request.headers.get("content-type", "").lower()
+    return "application/json" in ct or not (
+        "application/x-www-form-urlencoded" in ct or "multipart/form-data" in ct
+    )
+
+
+def _issue_mfa_pending_cookie(response: Response, user: User) -> None:
+    token = create_mfa_pending_token(
+        subject=str(user.id),
+        role=user.role.value if hasattr(user.role, "value") else str(user.role),
+    )
+    response.set_cookie(
+        key="mfa_pending",
+        value=token,
+        httponly=True,
+        secure=not settings.debug,
+        samesite="lax",
+        max_age=600,
+    )
+
+
+def _resolve_mfa_or_active_user(request: Request, db: Session) -> User:
+    pending = request.cookies.get("mfa_pending")
+    if pending:
+        try:
+            payload = decode_token(pending, expected_type="mfa_pending")
+            sub = payload.get("sub")
+            if sub:
+                u = db.query(User).filter(User.id == str(sub), User.is_active.is_(True)).first()
+                if u:
+                    return u
+        except Exception:
+            pass
+
+    token = request.cookies.get("access_token")
+    if not token:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth.split(" ", 1)[1].strip()
+    if token:
+        try:
+            payload = decode_token(token, expected_type="access")
+            sub = payload.get("sub")
+            if sub:
+                u = db.query(User).filter(User.id == str(sub), User.is_active.is_(True)).first()
+                if u:
+                    return u
+        except Exception:
+            pass
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication or pending MFA session required",
+    )
+
+
+def _render_auth_template(
+    request: Request,
+    template_name: str,
+    context: dict,
+    status_code: int = 200,
+) -> HTMLResponse:
+    csrf = ensure_csrf_cookie(request)
+    ctx = {
+        "request": request,
+        "user": {
+            "id": None,
+            "full_name": "Guest Visitor",
+            "role": "GUEST",
+            "rank": None,
+            "scope_type": "PUBLIC",
+            "scope_name": "Public Portal",
+        },
+        "nav_items": [],
+        "bell": {"unread_notices": 0, "pending_actions": 0},
+        "csrf_token": csrf,
+        "current_path": request.url.path,
+        "dev_mode": False,
+        **context,
+    }
+    resp = templates.TemplateResponse(
+        request=request,
+        name=template_name,
+        context=ctx,
+        status_code=status_code,
+    )
+    ensure_csrf_cookie(request, resp)
+    return resp
+
+
+@router.post("/login")
+async def login(
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
-) -> TokenResponse:
-    """Authenticate user with email, password, and optional TOTP MFA code."""
+):
+    """Authenticate user via JSON payload (API) or HTML form submission (Browser)."""
+    ct = request.headers.get("content-type", "").lower()
+    if "application/x-www-form-urlencoded" in ct or "multipart/form-data" in ct:
+        form = dict(await request.form())
+        email = str(form.get("email") or "").strip().lower()
+        password = str(form.get("password") or "")
+        if not email or not password:
+            return _render_auth_template(
+                request,
+                "auth/login.html",
+                {"form_email": email, "error_message": "Email and password are required."},
+                status_code=422,
+            )
+
+        user = db.query(User).filter(User.email == email).first()
+        if not user or not verify_password(password, user.password_hash or ""):
+            return _render_auth_template(
+                request,
+                "auth/login.html",
+                {"form_email": email, "error_message": "Incorrect email or password."},
+                status_code=422,
+            )
+        if not user.is_active:
+            return _render_auth_template(
+                request,
+                "auth/login.html",
+                {"form_email": email, "error_message": "Account is deactivated."},
+                status_code=403,
+            )
+        if needs_rehash(user.password_hash or ""):
+            user.password_hash = hash_password(password)
+            db.add(user)
+            db.commit()
+
+        role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+        requires_mfa = user.mfa_enabled or role_val in {"CO", "ANO"}
+        if requires_mfa:
+            target = "/mfa/verify" if (user.mfa_enabled and user.totp_secret) else "/mfa/setup"
+            redir = RedirectResponse(url=target, status_code=303)
+            _issue_mfa_pending_cookie(redir, user)
+            ensure_csrf_cookie(request, redir)
+            return redir
+
+        target = (
+            "/change-password"
+            if user.must_change_password
+            else ROLE_DASHBOARD_MAP.get(role_val, "/dashboard")
+        )
+        redir = RedirectResponse(url=target, status_code=303)
+        issue_tokens(db, user, response=redir)
+        ensure_csrf_cookie(request, redir)
+        return redir
+
+    # JSON API flow
+    body = await request.json()
+    payload = LoginRequest.model_validate(body)
     user = authenticate_user(
         db,
         email=payload.email,
         password=payload.password,
         mfa_code=payload.mfa_code,
     )
-    return issue_tokens(db, user, response=response)
+    token_res = issue_tokens(db, user, response=response)
+    ensure_csrf_cookie(request, response)
+    return token_res
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -70,31 +233,86 @@ def refresh_token(
 
 
 @router.post("/logout", status_code=status.HTTP_200_OK)
-def logout(
+async def logout(
     request: Request,
     response: Response,
-    payload: RefreshTokenRequest | None = None,
     db: Session = Depends(get_db),
-) -> dict[str, str]:
+):
     """Logout user, revoke stored refresh token, and clear cookies."""
-    token_str = None
-    if payload and payload.refresh_token:
-        token_str = payload.refresh_token
-    elif "refresh_token" in request.cookies:
-        token_str = request.cookies.get("refresh_token")
+    ct = request.headers.get("content-type", "").lower()
+    is_form = "application/x-www-form-urlencoded" in ct or "multipart/form-data" in ct
+    token_str = request.cookies.get("refresh_token")
+
+    if not is_form and "application/json" in ct:
+        try:
+            body = await request.json()
+            if isinstance(body, dict) and body.get("refresh_token"):
+                token_str = body["refresh_token"]
+        except Exception:
+            pass
+
+    if is_form or "text/html" in request.headers.get("accept", ""):
+        redir = RedirectResponse(url="/login", status_code=303)
+        revoke_tokens(db, token_str, response=redir)
+        redir.delete_cookie(key="mfa_pending")
+        return redir
 
     revoke_tokens(db, token_str, response=response)
+    response.delete_cookie(key="mfa_pending")
     return {"message": "Successfully logged out"}
 
 
 @router.post("/change-password", status_code=status.HTTP_200_OK)
-def change_password(
-    payload: ChangePasswordRequest,
+async def change_password(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, str]:
-    """Allow an authenticated user to change their password."""
-    if not verify_password(payload.current_password, current_user.hashed_password):
+):
+    """Allow an authenticated user to change their password (JSON or HTML form)."""
+    ct = request.headers.get("content-type", "").lower()
+    is_form = "application/x-www-form-urlencoded" in ct or "multipart/form-data" in ct
+
+    if is_form:
+        form = dict(await request.form())
+        cur_pw = str(form.get("current_password") or "")
+        new_pw = str(form.get("new_password") or "")
+        conf_pw = str(form.get("confirm_password") or "")
+        if len(new_pw) < 10 or new_pw != conf_pw:
+            return _render_auth_template(
+                request,
+                "auth/change_password.html",
+                {"error_message": "Passwords must match and be at least 10 characters."},
+                status_code=422,
+            )
+        if not verify_password(cur_pw, current_user.password_hash or ""):
+            return _render_auth_template(
+                request,
+                "auth/change_password.html",
+                {"error_message": "Current password is incorrect."},
+                status_code=422,
+            )
+        if cur_pw == new_pw:
+            return _render_auth_template(
+                request,
+                "auth/change_password.html",
+                {"error_message": "New password must be different from current password."},
+                status_code=422,
+            )
+        current_user.password_hash = hash_password(new_pw)
+        current_user.must_change_password = False
+        db.add(current_user)
+        db.commit()
+        return _render_auth_template(
+            request,
+            "auth/change_password.html",
+            {"success_message": "Password updated successfully."},
+            status_code=200,
+        )
+
+    body = await request.json()
+    payload = ChangePasswordRequest.model_validate(body)
+    curr_hash = current_user.password_hash or ""
+    if not verify_password(payload.current_password, curr_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
@@ -106,42 +324,45 @@ def change_password(
             detail="New password must be different from current password",
         )
 
-    current_user.hashed_password = hash_password(payload.new_password)
+    current_user.password_hash = hash_password(payload.new_password)
     current_user.must_change_password = False
     db.add(current_user)
-    db.flush()
+    db.commit()
     return {"message": "Password updated successfully"}
 
 
 @router.post("/reset-password", status_code=status.HTTP_200_OK)
+@router.post("/reset/{user_id}", status_code=status.HTTP_200_OK)
 def reset_password(
     payload: ResetPasswordRequest,
+    user_id: str | None = None,
     current_user: User = Depends(require_roles(Role.CO, Role.ANO)),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Administrative password reset initiated by ANO or CO."""
-    target_user = db.query(User).filter(User.id == payload.user_id).first()
+    target_id = user_id or str(payload.user_id)
+    target_user = db.query(User).filter(User.id == target_id).first()
     if not target_user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
 
-    # Scoped unit check: Officers can only reset passwords within their own unit
     if current_user.unit_id and target_user.unit_id != current_user.unit_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Cannot reset password for a user outside your unit",
         )
 
-    target_user.hashed_password = hash_password(payload.new_password)
+    target_user.password_hash = hash_password(payload.new_password)
     target_user.must_change_password = True
     db.add(target_user)
-    db.flush()
+    db.commit()
     return {"message": f"Password reset successfully for user {target_user.email}"}
 
 
 @router.post("/mfa/setup", response_model=MFASetupResponse)
+@router.get("/mfa/setup", response_model=MFASetupResponse)
 def mfa_setup(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -150,15 +371,114 @@ def mfa_setup(
     return setup_mfa(db, current_user)
 
 
-@router.post("/mfa/verify", status_code=status.HTTP_200_OK)
-def mfa_verify(
-    payload: MFAVerifyRequest,
-    current_user: User = Depends(get_current_user),
+@router.post("/mfa/setup/confirm")
+async def mfa_setup_confirm(
+    request: Request,
     db: Session = Depends(get_db),
-) -> dict[str, str]:
-    """Verify TOTP code and activate MFA on the current user's account."""
-    verify_and_enable_mfa(db, current_user, payload.code)
+):
+    """Confirm TOTP MFA enrollment from browser form and issue session cookies if pending."""
+    user = _resolve_mfa_or_active_user(request, db)
+    form = dict(await request.form())
+    code = str(form.get("code") or "").strip()
+    try:
+        verify_and_enable_mfa(db, user, code)
+    except HTTPException as exc:
+        return _render_auth_template(
+            request,
+            "auth/mfa_setup.html",
+            {"secret_key": user.totp_secret, "error_message": exc.detail},
+            status_code=422,
+        )
+
+    role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    target = (
+        "/change-password"
+        if user.must_change_password
+        else ROLE_DASHBOARD_MAP.get(role_val, "/dashboard")
+    )
+    redir = RedirectResponse(url=target, status_code=303)
+    issue_tokens(db, user, response=redir)
+    redir.delete_cookie("mfa_pending")
+    ensure_csrf_cookie(request, redir)
+    return redir
+
+
+@router.post("/mfa/verify", status_code=status.HTTP_200_OK)
+async def mfa_verify(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Verify TOTP or email OTP code (JSON API or browser form)."""
+    ct = request.headers.get("content-type", "").lower()
+    is_form = "application/x-www-form-urlencoded" in ct or "multipart/form-data" in ct
+
+    if is_form:
+        user = _resolve_mfa_or_active_user(request, db)
+        form = dict(await request.form())
+        code = str(form.get("code") or "").strip()
+        method = str(form.get("method") or "totp").strip().lower()
+        try:
+            if method == "email":
+                verify_otp(db, user, OtpPurpose.EMAIL_MFA, code)
+            else:
+                if not user.totp_secret:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Authenticator MFA not configured.",
+                    )
+                totp = pyotp.TOTP(user.totp_secret)
+                if not totp.verify(code, valid_window=1):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Invalid 6-digit authenticator code.",
+                    )
+                if not user.mfa_enabled:
+                    user.mfa_enabled = True
+                    db.add(user)
+                    db.commit()
+        except HTTPException as exc:
+            return _render_auth_template(
+                request,
+                "auth/mfa_verify.html",
+                {"active_method": method, "error_message": str(exc.detail)},
+                status_code=422,
+            )
+
+        role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+        target = (
+            "/change-password"
+            if user.must_change_password
+            else ROLE_DASHBOARD_MAP.get(role_val, "/dashboard")
+        )
+        redir = RedirectResponse(url=target, status_code=303)
+        issue_tokens(db, user, response=redir)
+        redir.delete_cookie("mfa_pending")
+        ensure_csrf_cookie(request, redir)
+        return redir
+
+    # JSON API flow
+    user = _resolve_mfa_or_active_user(request, db)
+    body = await request.json()
+    payload = MFAVerifyRequest.model_validate(body)
+    verify_and_enable_mfa(db, user, payload.code or "")
     return {"message": "MFA has been successfully activated"}
+
+
+@router.post("/mfa/email-otp")
+def mfa_email_otp(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Generate and persist a 10-minute email OTP in OtpCode table."""
+    user = _resolve_mfa_or_active_user(request, db)
+    generate_otp(db, user, OtpPurpose.EMAIL_MFA)
+    if request.headers.get("hx-request", "").lower() == "true":
+        return HTMLResponse(
+            '<span class="text-emerald-600 dark:text-emerald-400 font-medium">'
+            "One-time 6-digit code dispatched to your registered email (valid 10 min)."
+            "</span>"
+        )
+    return {"message": "One-time code generated and dispatched."}
 
 
 @router.get("/me", response_model=UserBrief)

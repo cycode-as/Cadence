@@ -1,11 +1,11 @@
 """FastAPI Router for Notices."""
 
+from database.models import Role, User
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from core.database import get_db
 from core.dependencies import get_current_user, require_roles
-from core.models import Role, User
-from database.session import get_db
 from modules.notices.schemas import (
     NoticeCreateRequest,
     NoticeResponse,
@@ -43,7 +43,7 @@ def get_all_notices(
 
 @router.get("/{id}", response_model=NoticeResponse)
 def get_notice_by_id(
-    id: int,
+    id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> NoticeResponse:
@@ -53,7 +53,7 @@ def get_notice_by_id(
 
 @router.patch("/{id}", response_model=NoticeResponse)
 def update_existing_notice(
-    id: int,
+    id: str,
     payload: NoticeUpdateRequest,
     current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
@@ -64,7 +64,7 @@ def update_existing_notice(
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_notice(
-    id: int,
+    id: str,
     current_user: User = Depends(require_roles(Role.CO, Role.ANO)),
     db: Session = Depends(get_db),
 ) -> None:

@@ -1,11 +1,11 @@
 """FastAPI Router for Reports and CSV Exports."""
 
+from database.models import User
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
+from core.database import get_db
 from core.dependencies import get_current_user
-from core.models import User
-from database.session import get_db
 from modules.reports.schemas import (
     AttendanceSummaryResponse,
     LeaveSummaryResponse,
@@ -58,7 +58,5 @@ def download_attendance_csv(
     return Response(
         content=csv_content,
         media_type="text/csv",
-        headers={
-            "Content-Disposition": "attachment; filename=cadence_attendance_report.csv"
-        },
+        headers={"Content-Disposition": "attachment; filename=cadence_attendance_report.csv"},
     )

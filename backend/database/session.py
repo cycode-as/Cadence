@@ -1,43 +1,31 @@
-"""Database session interface coordinated with M3 schema."""
+"""Compatibility re-export forwarding to authoritative root database.session."""
 
-from collections.abc import Generator
+# ruff: noqa: E402
+from __future__ import annotations
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+import os
+import sys
 
-from core.config import settings
+_repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
-connect_args = {}
-if settings.database_url.startswith("sqlite"):
-    connect_args["check_same_thread"] = False
-
-engine = create_engine(
-    settings.database_url,
-    connect_args=connect_args,
-    pool_pre_ping=True,
-    echo=settings.debug,
+from database.session import (
+    Base,
+    SessionLocal,
+    create_db_engine,
+    engine,
+    get_db,
+    get_engine,
+    init_engine,
 )
 
-SessionLocal = sessionmaker(
-    autocommit=False,
-    autoflush=False,
-    bind=engine,
-)
-
-
-class Base(DeclarativeBase):
-    """Base declarative class for all SQLAlchemy models."""
-    pass
-
-
-def get_db() -> Generator[Session, None, None]:
-    """Provide a transactional database session for FastAPI dependencies."""
-    db = SessionLocal()
-    try:
-        yield db
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        db.close()
+__all__ = [
+    "Base",
+    "SessionLocal",
+    "create_db_engine",
+    "engine",
+    "get_db",
+    "get_engine",
+    "init_engine",
+]

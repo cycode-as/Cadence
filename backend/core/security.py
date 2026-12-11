@@ -6,6 +6,9 @@ Handles:
 - Token type verification and security exceptions.
 """
 
+import base64
+import hashlib
+import hmac
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -22,6 +25,7 @@ _hasher = PasswordHasher()
 # Token types
 TOKEN_TYPE_ACCESS = "access"
 TOKEN_TYPE_REFRESH = "refresh"
+TOKEN_TYPE_MFA_PENDING = "mfa_pending"
 
 
 class SecurityError(Exception):
@@ -58,17 +62,33 @@ def hash_password(plain_password: str) -> str:
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify a plain text password against an Argon2 hash.
+    """Verify a plain text password against an Argon2 or PBKDF2 hash.
 
     Args:
         plain_password: The plaintext password candidate.
-        hashed_password: The stored Argon2 hash string.
+        hashed_password: The stored Argon2 or PBKDF2 hash string.
 
     Returns:
         True if the password matches the hash, False otherwise.
     """
     if not plain_password or not hashed_password:
         return False
+
+    # Check for Member 3 seed PBKDF2-HMAC-SHA256 hash format:
+    # $pbkdf2-sha256$<iterations>$<salt_b64>$<digest_b64>
+    if hashed_password.startswith("$pbkdf2-sha256$"):
+        try:
+            parts = hashed_password.split("$")
+            iterations = int(parts[2])
+            salt = base64.b64decode(parts[3])
+            expected_digest = base64.b64decode(parts[4])
+            computed_digest = hashlib.pbkdf2_hmac(
+                "sha256", plain_password.encode("utf-8"), salt, iterations
+            )
+            return hmac.compare_digest(expected_digest, computed_digest)
+        except Exception:
+            return False
+
     try:
         return _hasher.verify(hashed_password, plain_password)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
@@ -76,14 +96,18 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def needs_rehash(hashed_password: str) -> bool:
-    """Check if the hashed password needs to be rehashed.
+    """Check if the hashed password needs to be rehashed to Argon2id.
 
     Args:
-        hashed_password: The stored Argon2 hash string.
+        hashed_password: The stored hash string.
 
     Returns:
-        True if rehash is recommended, False otherwise.
+        True if rehash is recommended (e.g. PBKDF2 or outdated Argon2), False otherwise.
     """
+    if not hashed_password:
+        return False
+    if hashed_password.startswith("$pbkdf2-sha256$"):
+        return True
     try:
         return _hasher.check_needs_rehash(hashed_password)
     except (InvalidHashError, VerificationError):
@@ -177,6 +201,26 @@ def create_refresh_token(
             if key not in ("sub", "type", "iat", "exp", "jti"):
                 payload[key] = value
 
+    return jwt.encode(
+        payload,
+        settings.jwt_secret.get_secret_value(),
+        algorithm=settings.jwt_algorithm,
+    )
+
+
+def create_mfa_pending_token(subject: str | int, role: str | None = None) -> str:
+    """Generate a short-lived pending-MFA token restricted to MFA completion endpoints."""
+    now = datetime.now(timezone.utc)
+    expire_at = now + timedelta(minutes=10)
+    payload: dict[str, Any] = {
+        "sub": str(subject),
+        "type": TOKEN_TYPE_MFA_PENDING,
+        "iat": int(now.timestamp()),
+        "exp": int(expire_at.timestamp()),
+        "jti": str(uuid.uuid4()),
+    }
+    if role is not None:
+        payload["role"] = role
     return jwt.encode(
         payload,
         settings.jwt_secret.get_secret_value(),

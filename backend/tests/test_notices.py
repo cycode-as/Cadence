@@ -1,7 +1,7 @@
 """Integration tests for Notices publication and scope isolation."""
 
+from database.models import AuditLog
 
-from core.models import AuditLog
 from tests.conftest import auth_headers_for
 
 
@@ -33,7 +33,7 @@ def test_notice_creation_and_visibility(client, seed_data, db_session):
     # 3. Verify audit log entry created
     audit = (
         db_session.query(AuditLog)
-        .filter(AuditLog.resource_type == "Notice", AuditLog.resource_id == str(notice_id))
+        .filter(AuditLog.entity_type == "Notice", AuditLog.entity_id == str(notice_id))
         .first()
     )
     assert audit is not None

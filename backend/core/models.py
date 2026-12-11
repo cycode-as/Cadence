@@ -14,9 +14,9 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, declarative_base, mapped_column, relationship
 
-from database.session import Base
+LegacyBase = declarative_base()
 
 
 def utc_now() -> datetime:
@@ -86,7 +86,7 @@ class OtpPurpose(str, enum.Enum):
     PASSWORD_RESET = "PASSWORD_RESET"
 
 
-class Unit(Base):
+class Unit(LegacyBase):
     """NCC Unit model."""
 
     __tablename__ = "units"
@@ -100,7 +100,7 @@ class Unit(Base):
     users: Mapped[list["User"]] = relationship("User", back_populates="unit")
 
 
-class Squad(Base):
+class Squad(LegacyBase):
     """Squad within an NCC Unit."""
 
     __tablename__ = "squads"
@@ -116,24 +116,20 @@ class Squad(Base):
     cadets: Mapped[list["User"]] = relationship("User", back_populates="squad")
 
 
-class User(Base):
+class User(LegacyBase):
     """User account model for cadets, leaders, and officers."""
 
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    email: Mapped[str] = mapped_column(
-        String(255), unique=True, index=True, nullable=False
-    )
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(100), nullable=False)
     cadet_number: Mapped[str | None] = mapped_column(
         String(50), unique=True, index=True, nullable=True
     )
     rank: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    role: Mapped[Role] = mapped_column(
-        Enum(Role), default=Role.CADET, nullable=False, index=True
-    )
+    role: Mapped[Role] = mapped_column(Enum(Role), default=Role.CADET, nullable=False, index=True)
     unit_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("units.id"), nullable=True, index=True
     )
@@ -141,15 +137,11 @@ class User(Base):
         Integer, ForeignKey("squads.id"), nullable=True, index=True
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    must_change_password: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     mfa_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
     unit: Mapped[Optional["Unit"]] = relationship("Unit", back_populates="users")
     squad: Mapped[Optional["Squad"]] = relationship("Squad", back_populates="cadets")
@@ -161,51 +153,37 @@ class User(Base):
     )
 
 
-class RefreshToken(Base):
+class RefreshToken(LegacyBase):
     """Stored refresh tokens for rotation, revocation, and device tracking (M3 aligned)."""
 
     __tablename__ = "refresh_tokens"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=new_uuid, index=True
-    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid, index=True)
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=False, index=True
     )
-    unit_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("units.id"), nullable=True
-    )
+    unit_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("units.id"), nullable=True)
     contingent_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    token_hash: Mapped[str] = mapped_column(
-        String(255), unique=True, index=True, nullable=False
-    )
+    token_hash: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    replaced_by_token_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True
-    )
+    replaced_by_token_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
     user: Mapped["User"] = relationship("User", back_populates="refresh_tokens")
 
 
-class OtpCode(Base):
+class OtpCode(LegacyBase):
     """OTP codes for Email MFA and Password Reset (M3 aligned)."""
 
     __tablename__ = "otp_codes"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=new_uuid, index=True
-    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid, index=True)
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=False, index=True
     )
-    unit_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("units.id"), nullable=True
-    )
+    unit_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("units.id"), nullable=True)
     contingent_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     code_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     purpose: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
@@ -213,14 +191,12 @@ class OtpCode(Base):
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
     user: Mapped["User"] = relationship("User", back_populates="otp_codes")
 
 
-class ParadeSession(Base):
+class ParadeSession(LegacyBase):
     """Parade / Attendance Session."""
 
     __tablename__ = "parade_sessions"
@@ -237,20 +213,16 @@ class ParadeSession(Base):
     status: Mapped[AttendanceStatus] = mapped_column(
         Enum(AttendanceStatus), default=AttendanceStatus.DRAFT, nullable=False
     )
-    created_by_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id"), nullable=False
-    )
+    created_by_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
     records: Mapped[list["AttendanceRecord"]] = relationship(
         "AttendanceRecord", back_populates="session", cascade="all, delete-orphan"
     )
 
 
-class AttendanceRecord(Base):
+class AttendanceRecord(LegacyBase):
     """Individual cadet attendance record for a parade session."""
 
     __tablename__ = "attendance_records"
@@ -266,21 +238,15 @@ class AttendanceRecord(Base):
         Enum(PresenceStatus), default=PresenceStatus.PRESENT, nullable=False
     )
     remarks: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    recorded_by_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id"), nullable=False
-    )
+    recorded_by_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
-    session: Mapped["ParadeSession"] = relationship(
-        "ParadeSession", back_populates="records"
-    )
+    session: Mapped["ParadeSession"] = relationship("ParadeSession", back_populates="records")
     cadet: Mapped["User"] = relationship("User", foreign_keys=[cadet_id])
 
 
-class LeaveRequest(Base):
+class LeaveRequest(LegacyBase):
     """Cadet leave request model."""
 
     __tablename__ = "leave_requests"
@@ -303,14 +269,12 @@ class LeaveRequest(Base):
     )
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
     cadet: Mapped["User"] = relationship("User", foreign_keys=[cadet_id])
 
 
-class Notice(Base):
+class Notice(LegacyBase):
     """Notice bulletin model."""
 
     __tablename__ = "notices"
@@ -324,33 +288,23 @@ class Notice(Base):
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    author_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id"), nullable=False
-    )
+    author_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
     is_published: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
     author: Mapped["User"] = relationship("User", foreign_keys=[author_id])
 
 
-class Task(Base):
+class Task(LegacyBase):
     """Task assigned to a cadet or squad."""
 
     __tablename__ = "tasks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    unit_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("units.id"), nullable=False, index=True
-    )
-    squad_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("squads.id"), nullable=True, index=True
-    )
-    assignee_id: Mapped[int | None] = mapped_column(
-        Integer, ForeignKey("users.id"), nullable=True, index=True
-    )
+    unit_id: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    squad_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    assignee_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     due_date: Mapped[datetime] = mapped_column(DateTime, nullable=False)
@@ -359,21 +313,12 @@ class Task(Base):
     )
     submission_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_by_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id"), nullable=False
-    )
+    created_by_id: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=utc_now, onupdate=utc_now
-    )
-
-    creator: Mapped["User"] = relationship("User", foreign_keys=[created_by_id])
-    assignee: Mapped[Optional["User"]] = relationship(
-        "User", foreign_keys=[assignee_id]
-    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
 
 
-class AuditLog(Base):
+class AuditLog(LegacyBase):
     """Immutable audit trail for all operational state changes and sensitive actions."""
 
     __tablename__ = "audit_logs"

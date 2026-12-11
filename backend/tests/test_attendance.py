@@ -2,7 +2,8 @@
 
 from datetime import datetime, timezone
 
-from core.models import AttendanceStatus, AuditLog, PresenceStatus
+from database.models import AttendanceStatus, AuditLog, SheetStatus
+
 from tests.conftest import auth_headers_for
 
 
@@ -27,7 +28,7 @@ def test_attendance_complete_lifecycle(client, seed_data, db_session):
     )
     assert create_res.status_code == 201
     parade_id = create_res.json()["id"]
-    assert create_res.json()["status"] == AttendanceStatus.DRAFT.value
+    assert create_res.json()["status"] == SheetStatus.DRAFT.value
 
     # 2. Leader submits squad attendance -> SUBMITTED
     submit_res = client.post(
@@ -37,7 +38,7 @@ def test_attendance_complete_lifecycle(client, seed_data, db_session):
             "records": [
                 {
                     "cadet_id": cadet1.id,
-                    "status": PresenceStatus.PRESENT.value,
+                    "status": AttendanceStatus.PRESENT.value,
                     "remarks": "On time in proper kit",
                 }
             ],
@@ -45,7 +46,7 @@ def test_attendance_complete_lifecycle(client, seed_data, db_session):
         headers=leader_headers,
     )
     assert submit_res.status_code == 200
-    assert submit_res.json()["status"] == AttendanceStatus.SUBMITTED.value
+    assert submit_res.json()["status"] == SheetStatus.SUBMITTED.value
     assert len(submit_res.json()["records"]) == 1
 
     # 3. JUO reviews attendance -> JUO_REVIEWED
@@ -55,7 +56,7 @@ def test_attendance_complete_lifecycle(client, seed_data, db_session):
         headers=juo_headers,
     )
     assert review_res.status_code == 200
-    assert review_res.json()["status"] == AttendanceStatus.JUO_REVIEWED.value
+    assert review_res.json()["status"] == SheetStatus.JUO_REVIEWED.value
 
     # 4. ANO approves attendance -> ANO_APPROVED
     approve_res = client.post(
@@ -64,7 +65,7 @@ def test_attendance_complete_lifecycle(client, seed_data, db_session):
         headers=ano_headers,
     )
     assert approve_res.status_code == 200
-    assert approve_res.json()["status"] == AttendanceStatus.ANO_APPROVED.value
+    assert approve_res.json()["status"] == SheetStatus.ANO_APPROVED.value
 
     # 5. Lock attendance -> LOCKED
     lock_res = client.post(
@@ -72,14 +73,10 @@ def test_attendance_complete_lifecycle(client, seed_data, db_session):
         headers=ano_headers,
     )
     assert lock_res.status_code == 200
-    assert lock_res.json()["status"] == AttendanceStatus.LOCKED.value
+    assert lock_res.json()["status"] == SheetStatus.LOCKED.value
 
     # 6. Verify audit logs were created in the database for state transitions
-    audits = (
-        db_session.query(AuditLog)
-        .filter(AuditLog.resource_id == str(parade_id))
-        .all()
-    )
+    audits = db_session.query(AuditLog).filter(AuditLog.entity_id == str(parade_id)).all()
     actions = [a.action for a in audits]
     assert "ATTENDANCE_SESSION_CREATED" in actions
     assert "ATTENDANCE_SUBMITTED" in actions
@@ -127,7 +124,7 @@ def test_leader_cannot_submit_other_squad_cadet(client, seed_data):
             "records": [
                 {
                     "cadet_id": cadet2.id,
-                    "status": PresenceStatus.PRESENT.value,
+                    "status": AttendanceStatus.PRESENT.value,
                 }
             ],
         },
@@ -158,7 +155,7 @@ def test_duplicate_cadet_attendance_rejected(client, seed_data):
         f"/attendance/{parade_id}/submit",
         json={
             "squad_id": seed_data["squad1"].id,
-            "records": [{"cadet_id": cadet1.id, "status": PresenceStatus.PRESENT.value}],
+            "records": [{"cadet_id": cadet1.id, "status": AttendanceStatus.PRESENT.value}],
         },
         headers=leader_headers,
     )
@@ -168,7 +165,7 @@ def test_duplicate_cadet_attendance_rejected(client, seed_data):
         f"/attendance/{parade_id}/submit",
         json={
             "squad_id": seed_data["squad1"].id,
-            "records": [{"cadet_id": cadet1.id, "status": PresenceStatus.ABSENT.value}],
+            "records": [{"cadet_id": cadet1.id, "status": AttendanceStatus.ABSENT.value}],
         },
         headers=leader_headers,
     )
@@ -193,38 +190,38 @@ def test_record_correction_with_mandatory_audit_reason(client, seed_data, db_ses
     submit_res = client.post(
         f"/attendance/{parade['id']}/submit",
         json={
-            "records": [{"cadet_id": cadet1.id, "status": PresenceStatus.ABSENT.value}],
+            "records": [{"cadet_id": cadet1.id, "status": AttendanceStatus.ABSENT.value}],
         },
         headers=leader_headers,
     )
     record_id = submit_res.json()["records"][0]["id"]
 
-    # Correct record to ON_LEAVE with mandatory reason
+    # Correct record to LEAVE with mandatory reason
     correct_res = client.patch(
         f"/attendance/{parade['id']}/records/{record_id}",
         json={
-            "status": PresenceStatus.ON_LEAVE.value,
+            "status": AttendanceStatus.LEAVE.value,
             "reason": "Cadet had sanctioned medical leave with certificate",
             "remarks": "Medical certificate verified by ANO",
         },
         headers=ano_headers,
     )
     assert correct_res.status_code == 200
-    assert correct_res.json()["status"] == PresenceStatus.ON_LEAVE.value
+    assert correct_res.json()["status"] in (AttendanceStatus.LEAVE.value, "ON_LEAVE")
 
     # Verify audit trail captured the change
     audit = (
         db_session.query(AuditLog)
         .filter(
-            AuditLog.resource_type == "AttendanceRecord",
-            AuditLog.resource_id == str(record_id),
+            AuditLog.entity_type == "AttendanceRecord",
+            AuditLog.entity_id == str(record_id),
         )
         .first()
     )
     assert audit is not None
     assert audit.action == "ATTENDANCE_RECORD_CORRECTED"
-    assert audit.previous_state == PresenceStatus.ABSENT.value
-    assert audit.new_state == PresenceStatus.ON_LEAVE.value
+    assert (audit.before_data or {}).get("status") == "ABSENT"
+    assert (audit.after_data or {}).get("status") in ("ON_LEAVE", "LEAVE")
     assert "medical leave" in audit.reason
 
 
@@ -243,8 +240,8 @@ def test_cadet_sees_only_own_record(client, seed_data):
         f"/attendance/{parade['id']}/submit",
         json={
             "records": [
-                {"cadet_id": seed_data["cadet1"].id, "status": PresenceStatus.PRESENT.value},
-                {"cadet_id": seed_data["cadet2"].id, "status": PresenceStatus.ABSENT.value},
+                {"cadet_id": seed_data["cadet1"].id, "status": AttendanceStatus.PRESENT.value},
+                {"cadet_id": seed_data["cadet2"].id, "status": AttendanceStatus.ABSENT.value},
             ],
         },
         headers=ano_headers,

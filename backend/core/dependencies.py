@@ -2,12 +2,12 @@
 
 from collections.abc import Callable
 
+from database.models import Role, User
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.models import Role, User
 from core.security import (
     TOKEN_TYPE_ACCESS,
     InvalidTokenError,
@@ -66,15 +66,7 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    try:
-        user_id = int(subject)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user subject in token",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from exc
-
+    user_id = str(subject)
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(
@@ -92,12 +84,25 @@ def get_current_user(
     return user
 
 
-def require_roles(*allowed_roles: Role) -> Callable[[User], User]:
+def require_roles(*allowed_roles: Role | str) -> Callable[[User], User]:
     """Dependency factory that checks whether the user has one of the allowed roles."""
+    allowed_values = {r.value if hasattr(r, "value") else str(r) for r in allowed_roles}
+    if "LEADER" in allowed_values or "Leader" in allowed_values:
+        allowed_values.add("CADET_LEADER")
+        allowed_values.add("Leader")
+        allowed_values.add("LEADER")
+    if "CADET" in allowed_values or "Cadet" in allowed_values:
+        allowed_values.add("CADET")
+        allowed_values.add("Cadet")
 
     def role_checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role not in allowed_roles:
-            role_names = [r.value for r in allowed_roles]
+        user_role_val = (
+            current_user.role.value
+            if hasattr(current_user.role, "value")
+            else str(current_user.role)
+        )
+        if user_role_val not in allowed_values:
+            role_names = [r.value if hasattr(r, "value") else str(r) for r in allowed_roles]
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Forbidden: Action requires one of roles: {role_names}",

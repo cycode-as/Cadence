@@ -3,10 +3,11 @@
 from datetime import timedelta
 
 import pytest
+from database.base import utc_now
+from database.models import OtpCode
 from fastapi import HTTPException
 
-from core.models import OtpCode, OtpPurpose, utc_now
-from modules.auth.service import generate_otp, verify_otp
+from modules.auth.service import OtpPurpose, generate_otp, verify_otp
 
 
 def test_otp_generation_and_verification(seed_data, db_session):
@@ -19,7 +20,7 @@ def test_otp_generation_and_verification(seed_data, db_session):
     # Verify code is hashed in database, not stored plaintext
     record = (
         db_session.query(OtpCode)
-        .filter(OtpCode.user_id == user.id, OtpCode.purpose == OtpPurpose.EMAIL_MFA.value)
+        .filter(OtpCode.user_id == user.id, OtpCode.purpose == "mfa_email")
         .first()
     )
     assert record is not None
@@ -39,20 +40,32 @@ def test_otp_generation_and_verification(seed_data, db_session):
         verify_otp(db_session, user, OtpPurpose.EMAIL_MFA, otp_code)
 
 
-def test_otp_five_attempt_limit(seed_data, db_session):
+def test_otp_five_attempt_limit_and_persisted_attempts(seed_data, db_session):
     user = seed_data["cadet1"]
     otp_code = generate_otp(db_session, user, OtpPurpose.PASSWORD_RESET)
+
+    record = (
+        db_session.query(OtpCode)
+        .filter(OtpCode.user_id == user.id, OtpCode.purpose == "password_reset")
+        .first()
+    )
 
     # Attempts 1 through 4 fail with attempts remaining
     for i in range(1, 5):
         with pytest.raises(HTTPException, match="attempt\\(s\\) remaining"):
             verify_otp(db_session, user, OtpPurpose.PASSWORD_RESET, "000000")
+        db_session.refresh(record)
+        assert record.attempt_count == i
 
     # 5th attempt fails and invalidates the OTP
     with pytest.raises(HTTPException, match="attempt\\(s\\) remaining"):
         verify_otp(db_session, user, OtpPurpose.PASSWORD_RESET, "000000")
 
-    # 6th attempt should report maximum verification attempts exceeded or no active OTP
+    db_session.refresh(record)
+    assert record.attempt_count == 5
+    assert record.consumed_at is not None
+
+    # 6th attempt reports maximum verification attempts exceeded or no active OTP
     with pytest.raises(HTTPException, match="Maximum verification attempts exceeded|No active OTP"):
         verify_otp(db_session, user, OtpPurpose.PASSWORD_RESET, otp_code)
 
@@ -61,15 +74,15 @@ def test_otp_expiration(seed_data, db_session):
     user = seed_data["cadet1"]
     otp_code = generate_otp(db_session, user, OtpPurpose.EMAIL_MFA)
 
-    # Manually expire the OTP (simulate 6 minutes elapsed)
     record = (
         db_session.query(OtpCode)
-        .filter(OtpCode.user_id == user.id, OtpCode.purpose == OtpPurpose.EMAIL_MFA.value)
+        .filter(OtpCode.user_id == user.id, OtpCode.purpose == "mfa_email")
         .first()
     )
+    # Simulate expired OTP
     record.expires_at = utc_now() - timedelta(minutes=1)
     db_session.add(record)
-    db_session.flush()
+    db_session.commit()
 
     with pytest.raises(HTTPException, match="OTP has expired"):
         verify_otp(db_session, user, OtpPurpose.EMAIL_MFA, otp_code)

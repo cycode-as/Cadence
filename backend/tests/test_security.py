@@ -112,9 +112,7 @@ def test_token_type_mismatch():
 def test_token_expiration():
     subject = "user-expired"
     # Token with negative delta (already expired)
-    expired_token = create_access_token(
-        subject=subject, expires_delta=timedelta(seconds=-1)
-    )
+    expired_token = create_access_token(subject=subject, expires_delta=timedelta(seconds=-1))
 
     with pytest.raises(TokenExpiredError, match="Token has expired"):
         decode_token(expired_token)
@@ -151,3 +149,24 @@ def test_extra_claims_cannot_override_critical_claims():
 
     assert payload["sub"] == "real-user"
     assert payload["type"] == TOKEN_TYPE_ACCESS
+
+
+def test_pbkdf2_hash_verification_and_rehash():
+    import base64
+    import hashlib
+
+    # Generate a sample PBKDF2 hash like database.seed
+    password = "TestSeedPassword123!"
+    salt = b"1234567890abcdef"
+    iterations = 600000
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    salt_b64 = base64.b64encode(salt).decode("ascii")
+    digest_b64 = base64.b64encode(digest).decode("ascii")
+    pbkdf2_hash = f"$pbkdf2-sha256${iterations}${salt_b64}${digest_b64}"
+
+    # Verify matching password
+    assert verify_password(password, pbkdf2_hash) is True
+    # Verify wrong password fails
+    assert verify_password("WrongPassword!", pbkdf2_hash) is False
+    # Verify needs_rehash returns True for PBKDF2 so it gets upgraded to Argon2id
+    assert needs_rehash(pbkdf2_hash) is True

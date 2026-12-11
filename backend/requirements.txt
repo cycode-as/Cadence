@@ -14,4 +14,5 @@ httpx
 ruff
 python-multipart
 pydantic-settings
-python-dotenvsqlalchemy
+python-dotenv
+sqlalchemy

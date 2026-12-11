@@ -1,16 +1,16 @@
 """FastAPI Router for Task Operations."""
 
-
+from core.database import get_db
+from core.dependencies import get_current_user, require_roles
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from core.dependencies import get_current_user, require_roles
-from core.models import Role, TaskStatus, User
-from database.session import get_db
+from database.models import Role, User
 from modules.tasks.schemas import (
     TaskCreateRequest,
     TaskResponse,
     TaskReviewRequest,
+    TaskStatus,
     TaskSubmitRequest,
     TaskUpdateRequest,
 )
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/tasks", tags=["Tasks"])
 @router.post("", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 def create_new_task(
     payload: TaskCreateRequest,
-    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.LEADER)),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.CADET_LEADER)),
     db: Session = Depends(get_db),
 ) -> TaskResponse:
     """Assign a new task to a cadet or squad (Leader, JUO, ANO, CO)."""
@@ -38,7 +38,7 @@ def create_new_task(
 
 @router.get("", response_model=list[TaskResponse])
 def get_all_tasks(
-    status_filter: TaskStatus | None = Query(None, alias="status"),
+    status_filter: TaskStatus | str | None = Query(None, alias="status"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[TaskResponse]:
@@ -48,7 +48,7 @@ def get_all_tasks(
 
 @router.get("/{id}", response_model=TaskResponse)
 def get_task_by_id(
-    id: int,
+    id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TaskResponse:
@@ -58,7 +58,7 @@ def get_task_by_id(
 
 @router.patch("/{id}", response_model=TaskResponse)
 def update_task(
-    id: int,
+    id: str,
     payload: TaskUpdateRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -69,7 +69,7 @@ def update_task(
 
 @router.post("/{id}/submit", response_model=TaskResponse)
 def submit_task(
-    id: int,
+    id: str,
     payload: TaskSubmitRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -80,9 +80,9 @@ def submit_task(
 
 @router.post("/{id}/review", response_model=TaskResponse)
 def review_task(
-    id: int,
+    id: str,
     payload: TaskReviewRequest,
-    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.LEADER)),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO, Role.CADET_LEADER)),
     db: Session = Depends(get_db),
 ) -> TaskResponse:
     """Review and complete or reject task submission with feedback."""

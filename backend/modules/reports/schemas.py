@@ -1,13 +1,12 @@
 """Pydantic schemas for Reports and Analytics."""
 
-
 from pydantic import BaseModel
 
 
 class SquadAttendanceStat(BaseModel):
     """Squad-level attendance aggregation."""
 
-    squad_id: int | None = None
+    squad_id: str | None = None
     squad_name: str
     total_records: int
     present_count: int
@@ -19,7 +18,7 @@ class SquadAttendanceStat(BaseModel):
 class AttendanceSummaryResponse(BaseModel):
     """Battalion/unit attendance summary report."""
 
-    unit_id: int | None = None
+    unit_id: str | None = None
     total_parades: int
     total_records: int
     present_count: int
@@ -42,7 +41,7 @@ class LeaveSummaryResponse(BaseModel):
 class CadetParticipationItem(BaseModel):
     """Individual cadet participation performance metrics."""
 
-    cadet_id: int
+    cadet_id: str
     full_name: str
     cadet_number: str | None = None
     rank: str | None = None
@@ -56,6 +55,6 @@ class CadetParticipationItem(BaseModel):
 class ParticipationReportResponse(BaseModel):
     """Battalion participation report."""
 
-    unit_id: int | None = None
+    unit_id: str | None = None
     total_cadets: int
     cadets: list[CadetParticipationItem] = []
