@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Register for {{ camp.name }} — CADENCE{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto space-y-6">
+  <div class="flex items-center gap-2 text-sm text-[var(--cadence-muted)]">
+    <a href="/camps" class="link">Camps</a>
+    <span>/</span>
+    <a href="/camps/{{ camp.id }}" class="link">{{ camp.name }}</a>
+    <span>/</span>
+    <span>Register</span>
+  </div>
+
+  <div class="cadence-card p-6">
+    <h1 class="text-2xl font-bold mb-1">Camp Registration</h1>
+    <p class="text-sm text-[var(--cadence-muted)] mb-5">{{ camp.name }} &middot; {{ camp.venue_name }}</p>
+
+    <form hx-post="/api/camps/{{ camp.id }}/register" hx-target="#camp-reg-status" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div>
+        <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-2">Document Checklist</div>
+        <ul class="space-y-2 text-sm">
+          <li class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" checked /> Medical Fitness Certificate</li>
+          <li class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" checked /> College / NCC ID Card</li>
+          <li class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" /> Parent Consent (auto-requested for minors)</li>
+        </ul>
+      </div>
+      <div id="camp-reg-status"></div>
+      <div class="flex justify-end gap-2">
+        <a href="/camps/{{ camp.id }}" class="btn btn-outline btn-sm">Back</a>
+        <button type="submit" class="btn btn-cadence btn-sm">Submit Registration</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

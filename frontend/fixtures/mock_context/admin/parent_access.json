@@ -1,0 +1,28 @@
+{
+  "guardian_links": [
+    {
+      "parent_name": "Mr. Suresh Singh",
+      "relationship": "Father",
+      "phone": "+91-9876543200",
+      "cadet_id": "usr-arjun-singh-2026-0142",
+      "cadet_name": "Arjun Singh",
+      "cadet_no": "NCC-2026-0142",
+      "is_minor": false,
+      "verified": true,
+      "medical_ceiling": "HIDDEN",
+      "discipline_ceiling": "HIDDEN"
+    },
+    {
+      "parent_name": "Mr. Suresh Singh",
+      "relationship": "Father",
+      "phone": "+91-9876543200",
+      "cadet_id": "usr-kavya-singh-2025-0211",
+      "cadet_name": "Kavya Singh",
+      "cadet_no": "NCC-2025-0211",
+      "is_minor": true,
+      "verified": true,
+      "medical_ceiling": "SUMMARY",
+      "discipline_ceiling": "HIDDEN"
+    }
+  ]
+}

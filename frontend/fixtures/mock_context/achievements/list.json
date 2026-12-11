@@ -1,1 +1,25 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "achievements": [
+    {
+      "cadet_name": "Arjun Singh",
+      "title": "Best Cadet Award — Squad Level",
+      "level": "Company",
+      "issuer": "Lt. Meera Iyer (ANO)",
+      "date_label": "__REL_DATE_-45d__"
+    },
+    {
+      "cadet_name": "Vikram Singh",
+      "title": "Inter-Battalion Drill Trophy",
+      "level": "Battalion",
+      "issuer": "Col. Rajesh Nair (CO)",
+      "date_label": "__REL_DATE_-90d__"
+    },
+    {
+      "cadet_name": "Kavya Singh",
+      "title": "0.22 Grouping Best Shot",
+      "level": "Company",
+      "issuer": "JUO Rahul Deshmukh",
+      "date_label": "__REL_DATE_-30d__"
+    }
+  ]
+}

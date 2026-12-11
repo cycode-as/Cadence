@@ -1,1 +1,32 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "active_tab": "schedule",
+  "sessions": [
+    {
+      "title": "Squad Drill & Turnout Inspection",
+      "type": "Drill",
+      "instructor": "JUO Rahul Deshmukh",
+      "company": "Alpha Coy",
+      "date_label": "__REL_DATE_+2d__ 07:00 IST"
+    },
+    {
+      "title": "Map Reading & Compass Navigation",
+      "type": "Field Craft",
+      "instructor": "Sgt. Vikram Singh",
+      "company": "Alpha Coy",
+      "date_label": "__REL_DATE_+5d__ 07:30 IST"
+    },
+    {
+      "title": "0.22 Rifle Stripping & Assembling",
+      "type": "Weapon Training",
+      "instructor": "Lt. Meera Iyer",
+      "company": "All Companies",
+      "date_label": "__REL_DATE_+9d__ 08:00 IST"
+    }
+  ],
+  "syllabus": [
+    { "topic": "Drill & Ceremonial", "level": "B", "pct": 85 },
+    { "topic": "Weapon Training & Firing", "level": "B", "pct": 65 },
+    { "topic": "Map Reading & Field Craft", "level": "B", "pct": 60 },
+    { "topic": "National Integration & Leadership", "level": "C", "pct": 72 }
+  ]
+}

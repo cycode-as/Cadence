@@ -1,4 +1,4 @@
-﻿{% extends "base.html" %}
+{% extends "base.html" %}
 {% block title %}Approve Attendance — CADENCE{% endblock %}
 {% block content %}
 <div class="container mx-auto px-4 py-6 max-w-6xl">
@@ -20,7 +20,7 @@
       </table>
     </div>
     {% from 'components/status_timeline.html' import render_status_timeline %}
-    {{ render_status_timeline(timeline=sheet.timeline, title="Approval Chain") }}
+    {{ render_status_timeline(sheet.timeline, sheet.id, '/fragments/attendance/sheet/' ~ sheet.id ~ '/timeline', "Approval Chain") }}
     {% if allowed_actions | length > 0 %}
     <div class="flex gap-3 justify-end">
       {% if 'APPROVE' in allowed_actions %}

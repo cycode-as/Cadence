@@ -1,4 +1,4 @@
-﻿{
+{
   "cadet": {
     "id": "usr-arjun-singh-2026-0142",
     "cadet_no": "NCC-2026-0142",
@@ -8,7 +8,7 @@
     "is_minor": false,
     "company": "Alpha Coy",
     "squad": "Squad 1",
-    "enrolment_date": "2024-07-15T00:00:00Z",
+    "enrolment_date": "__REL_TS_-220d__",
     "guardian": {
       "name": "Mr. Suresh Singh",
       "relationship": "Father",
@@ -38,13 +38,13 @@
       "title": "Camps & Events",
       "visibility": "FULL",
       "summary": "3 camps attended",
-      "content": "<ul class='text-sm space-y-1'><li>ATC 2024 - Dehradun</li><li>Adventure Camp 2025 - Manali</li><li>Republic Day Parade 2025</li></ul>"
+      "content": "<ul class='text-sm space-y-1'><li>ATC __YEAR__ - Dehradun</li><li>Adventure Camp __YEAR__ - Manali</li><li>Republic Day Parade __YEAR__</li></ul>"
     },
     {
       "title": "Achievements",
       "visibility": "FULL",
       "summary": "2 medals",
-      "content": "<div class='text-sm'>• Best Cadet Award - Squad Level<br>• Drill Competition 2nd Place</div>"
+      "content": "<div class='text-sm'>&bull; Best Cadet Award - Squad Level<br>&bull; Drill Competition 2nd Place</div>"
     },
     {
       "title": "Medical & Fitness",

@@ -1,4 +1,4 @@
-﻿{
+{
   "cadet": {
     "id": "usr-kavya-singh-2025-0211",
     "cadet_no": "NCC-2025-0211",
@@ -23,7 +23,7 @@
       "action": "PROMOTED",
       "from_rank": "CADET",
       "to_rank": "LCPL",
-      "date": "2025-08-15T00:00:00Z",
+      "date": "__REL_TS_-120d__",
       "reason_category": "Merit",
       "reason_text": "Excellent performance in drill and academics",
       "by_officer": "Lt. Meera Iyer (ANO)"
@@ -32,7 +32,7 @@
       "action": "ENROLLED",
       "from_rank": null,
       "to_rank": "CADET",
-      "date": "2024-07-10T00:00:00Z",
+      "date": "__REL_TS_-420d__",
       "reason_category": "Enrolment",
       "reason_text": "Initial enrolment",
       "by_officer": "Lt. Meera Iyer (ANO)"

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Camp Nominations — {{ camp.name }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold">Camp Nominations</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">{{ camp.name }} &middot; {{ camp.venue_name }}</p>
+    </div>
+    <a href="/camps/{{ camp.id }}" class="btn btn-outline btn-sm">Back to Camp</a>
+  </div>
+
+  <div class="cadence-card p-5">
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Cadet</th><th>Company</th><th>Documents</th><th>Consent</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for reg in registrations | default([]) %}
+          <tr>
+            <td><a href="/cadets/{{ reg.cadet_id }}" class="link link-primary">{{ reg.cadet_name }}</a></td>
+            <td>{{ reg.company }}</td>
+            <td><span class="badge badge-xs {{ 'badge-success' if reg.documents_complete else 'badge-warning' }}">{{ reg.documents_status }}</span></td>
+            <td><span class="badge badge-xs {{ 'badge-success' if reg.consent_received else 'badge-warning' }}">{{ reg.consent_status }}</span></td>
+            <td><span class="badge badge-sm">{{ reg.status }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

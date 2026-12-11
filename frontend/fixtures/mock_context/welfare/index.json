@@ -1,1 +1,18 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "cases": [
+    {
+      "case_id": "WLF-101",
+      "category": "Medical Clearance",
+      "summary": "ATC camp fitness clearance verification for Bravo Coy",
+      "assigned_to": "Lt. Meera Iyer (ANO)",
+      "status": "In Review"
+    },
+    {
+      "case_id": "WLF-102",
+      "category": "Kit Request",
+      "summary": "Replacement DMS boots size UK 9 requested",
+      "assigned_to": "CQMS Ravi Kumar",
+      "status": "Resolved"
+    }
+  ]
+}

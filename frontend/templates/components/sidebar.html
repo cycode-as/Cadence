@@ -9,7 +9,9 @@
         </div>
         <div class="text-sm font-bold truncate mt-0.5">{{ user.scope_name }}</div>
         <div class="mt-1.5 flex items-center gap-1.5">
+          {% if user.rank %}
           <span class="badge badge-xs badge-khaki">{{ user.rank }}</span>
+          {% endif %}
           <span class="badge badge-xs badge-outline">{{ user.role }}</span>
         </div>
       </div>

@@ -1,4 +1,4 @@
-﻿# CADENCE Frontend Expansion - CONTRACT ADDENDUM
+# CADENCE Frontend Expansion - CONTRACT ADDENDUM
 
 ## New Role
 - **PARENT**: Guardian scope, can view linked children profiles with visibility controls

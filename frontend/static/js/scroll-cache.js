@@ -1,4 +1,4 @@
-﻿/**
+/**
  * CADENCE Scroll Position Cache
  * Saves and restores scroll position on back navigation
  */

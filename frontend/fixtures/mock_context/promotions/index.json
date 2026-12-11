@@ -1,1 +1,21 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "selected_proposal": null,
+  "proposals": [
+    {
+      "id": "promo-001",
+      "cadet_name": "Kavya Singh",
+      "from_rank": "LCPL",
+      "to_rank": "CPL",
+      "proposed_by": "JUO Rahul Deshmukh",
+      "status": "Pending ANO"
+    },
+    {
+      "id": "promo-002",
+      "cadet_name": "Arjun Singh",
+      "from_rank": "CADET",
+      "to_rank": "LCPL",
+      "proposed_by": "Sgt. Vikram Singh",
+      "status": "Under Review"
+    }
+  ]
+}

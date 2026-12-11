@@ -1,1 +1,29 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "selected_activity": null,
+  "activities": [
+    {
+      "id": "svc-001",
+      "title": "Swachhata Campus Cleanliness Drive",
+      "type": "Swachh Bharat",
+      "date_label": "__REL_DATE_-6d__",
+      "hours": 4,
+      "status": "Verified"
+    },
+    {
+      "id": "svc-002",
+      "title": "Blood Donation Awareness Camp",
+      "type": "Health & Welfare",
+      "date_label": "__REL_DATE_+10d__",
+      "hours": 6,
+      "status": "Scheduled"
+    },
+    {
+      "id": "svc-003",
+      "title": "Coastal Mangrove Plantation",
+      "type": "Environment",
+      "date_label": "__REL_DATE_-18d__",
+      "hours": 5,
+      "status": "Verified"
+    }
+  ]
+}

@@ -1,1 +1,26 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "active_tab": "overview",
+  "registrations": [
+    {
+      "cadet_name": "Arjun Singh",
+      "cadet_no": "NCC-2026-0142",
+      "level": "B",
+      "attendance_pct": "92%",
+      "status": "Eligible"
+    },
+    {
+      "cadet_name": "Kavya Singh",
+      "cadet_no": "NCC-2025-0211",
+      "level": "B",
+      "attendance_pct": "88%",
+      "status": "Eligible"
+    },
+    {
+      "cadet_name": "Vikram Singh",
+      "cadet_no": "NCC-2024-0089",
+      "level": "C",
+      "attendance_pct": "95%",
+      "status": "Registered"
+    }
+  ]
+}

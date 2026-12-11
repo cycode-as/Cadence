@@ -1,0 +1,24 @@
+{
+  "preferences": [
+    {
+      "title": "Consent Request Alerts",
+      "description": "Immediate email & portal alert when a camp or activity requires guardian consent.",
+      "enabled": true
+    },
+    {
+      "title": "Attendance Threshold Warnings",
+      "description": "Notify if ward attendance drops below 80%.",
+      "enabled": true
+    },
+    {
+      "title": "Unit Public Notices",
+      "description": "Receive battalion & contingent notices relevant to wards.",
+      "enabled": true
+    },
+    {
+      "title": "Weekly Digest",
+      "description": "Sunday evening summary of parades and upcoming events.",
+      "enabled": false
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Parent Notification Preferences — CADENCE{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Parent Notification Preferences</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Choose how you receive alerts for consent requests, camps, and attendance notices.</p>
+  </div>
+
+  <div class="cadence-card p-6 space-y-4">
+    {% for pref in preferences %}
+    <div class="flex items-center justify-between py-2 border-b border-[var(--cadence-border)] last:border-0">
+      <div>
+        <div class="font-medium text-sm">{{ pref.title }}</div>
+        <div class="text-xs text-[var(--cadence-muted)]">{{ pref.description }}</div>
+      </div>
+      <span class="badge badge-sm {{ 'badge-success' if pref.enabled else 'badge-ghost' }}">{{ 'Enabled' if pref.enabled else 'Muted' }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

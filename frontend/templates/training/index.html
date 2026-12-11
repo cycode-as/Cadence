@@ -1,5 +1,50 @@
 {% extends "base.html" %}
-{% block title %}Training ? CADENCE{% endblock %}
+{% from "components/stat_card.html" import render_stat_card %}
+{% from "components/data_table.html" import render_data_table %}
+{% block title %}Training Schedule &amp; Syllabus — CADENCE{% endblock %}
 {% block content %}
-<div class="space-y-6"><h1 class="text-2xl font-bold">Training Schedule</h1><div class="cadence-card p-5"><p>Weekly training sessions and syllabus progress</p></div></div>
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Training Schedule &amp; Syllabus</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Weekly parade timetable and A/B/C certificate syllabus completion.</p>
+    </div>
+    <div class="flex gap-2">
+      <a href="/training/schedule" class="btn btn-sm {{ 'btn-cadence' if active_tab != 'syllabus' else 'btn-outline' }}">Schedule</a>
+      <a href="/training/syllabus" class="btn btn-sm {{ 'btn-cadence' if active_tab == 'syllabus' else 'btn-outline' }}">Syllabus</a>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    {{ render_stat_card("Weekly Sessions", sessions | length, "Active company & squad sessions", "Schedule", "badge-khaki", None, "olive") }}
+    {{ render_stat_card("B Cert Progress", "68%", "Common & Specialised syllabus", "On Track", "badge-success", None, "emerald") }}
+    {{ render_stat_card("Next Drill", "Sun 07:00 IST", "Squad Drill & Weapon Training", "Mandatory", "badge-warning", None, "amber") }}
+  </div>
+
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Upcoming Training Sessions</h2>
+    {{ render_data_table(columns=[
+      {"key": "title", "label": "Session"},
+      {"key": "type", "label": "Category"},
+      {"key": "instructor", "label": "Instructor"},
+      {"key": "company", "label": "Company"},
+      {"key": "date_label", "label": "Date / Time"}
+    ], rows=sessions) }}
+  </section>
+
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Certificate Syllabus Progress</h2>
+    <div class="space-y-3">
+      {% for mod in syllabus %}
+      <div>
+        <div class="flex justify-between text-sm mb-1">
+          <span class="font-medium">{{ mod.topic }} ({{ mod.level }} Cert)</span>
+          <span class="text-xs text-[var(--cadence-muted)]">{{ mod.pct }}%</span>
+        </div>
+        <progress class="progress progress-success w-full" value="{{ mod.pct }}" max="100"></progress>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
 {% endblock %}

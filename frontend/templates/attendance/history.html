@@ -8,6 +8,7 @@
     {{ render_chart_card(
       chart_id="attendance-chart",
       title="Attendance Percentage",
+      chart_config=charts.attendance_history,
       height_class="h-48"
     ) }}
     <p class="text-center mt-4"><span class="text-3xl font-bold">{{ attendance_pct }}%</span> overall</p>

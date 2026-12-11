@@ -1,14 +1,13 @@
-"""Standalone CADENCE Frontend Dev Server (Phase 1+).
+"""Standalone CADENCE Frontend Dev Server.
 
 Run from repo root:
-    uvicorn frontend.dev_server:app --reload --port 8001
+    python -m uvicorn frontend.dev_server:app --reload --port 8001
 """
 
 from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -18,38 +17,43 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from frontend.pages.admin import router as admin_router
+from frontend.pages.analytics import router as analytics_router
+from frontend.pages.attendance import router as attendance_router
+from frontend.pages.cadets import record_rank_change, router as cadets_router
+from frontend.pages.camps import router as camps_router
+from frontend.pages.certificates import router as certificates_router
 from frontend.pages.common import (
+    ALL_LOGGED_IN_ROLES,
     STATIC_DIR,
+    build_base_context,
     dev_bell_delta,
     load_fixture,
     render_page,
+    require_role,
     resolve_dev_role,
 )
 from frontend.pages.dashboards import router as dashboards_router
-from frontend.pages.dashboards import router as dashboards_router
-from frontend.pages.attendance import router as attendance_router
+from frontend.pages.events import router as events_router
+from frontend.pages.exams import router as exams_router
+from frontend.pages.guest import router as guest_router
 from frontend.pages.leave import router as leave_router
 from frontend.pages.notices import router as notices_router
-from frontend.pages.guest import router as guest_router
+from frontend.pages.parent import (
+    record_consent_decision,
+    router as parent_router,
+    update_child_visibility,
+)
+from frontend.pages.promotions import router as promotions_router
 from frontend.pages.reports import router as reports_router
-from frontend.pages.admin import router as admin_router
-from frontend.pages.analytics import router as analytics_router
-from frontend.pages.parent import router as parent_router
-from frontend.pages.cadets import router as cadets_router
-from frontend.pages.camps import router as camps_router
-from frontend.pages.training import router as training_router
-from frontend.pages.exams import router as exams_router
-from frontend.pages.certificates import router as certificates_router
-from frontend.pages.events import router as events_router
 from frontend.pages.service import router as service_router
 from frontend.pages.stores import router as stores_router
+from frontend.pages.training import router as training_router
 from frontend.pages.welfare import router as welfare_router
-from frontend.pages.promotions import router as promotions_router
-
 
 app = FastAPI(title="CADENCE Frontend Dev Server", docs_url="/dev/docs")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-app.include_router(dashboards_router)
+
 app.include_router(dashboards_router)
 app.include_router(attendance_router)
 app.include_router(leave_router)
@@ -71,7 +75,6 @@ app.include_router(welfare_router)
 app.include_router(promotions_router)
 
 
-
 def _advance_timeline_steps(steps: list[dict[str, Any]]) -> None:
     """Advance the active 'current' step to 'done' for live dev simulation."""
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -84,7 +87,6 @@ def _advance_timeline_steps(steps: list[dict[str, Any]]) -> None:
             if idx + 1 < len(steps):
                 steps[idx + 1]["state"] = "current"
             return
-    # Reset back to step 2 current if already completed
     for idx, step in enumerate(steps):
         if idx < 2:
             step["state"] = "done"
@@ -174,6 +176,9 @@ def logout_submit() -> RedirectResponse:
 
 @app.get("/mfa/setup", response_class=HTMLResponse)
 def mfa_setup_page(request: Request) -> HTMLResponse:
+    guard = require_role(request, ["ANO", "CO"])
+    if guard:
+        return guard
     return render_page(request, "auth/mfa_setup.html", "auth/mfa_setup.json")
 
 
@@ -201,6 +206,9 @@ def mfa_setup_confirm(
 
 @app.get("/mfa/verify", response_class=HTMLResponse)
 def mfa_verify_page(request: Request) -> HTMLResponse:
+    guard = require_role(request, ["ANO", "CO"])
+    if guard:
+        return guard
     return render_page(request, "auth/mfa_verify.html", "auth/mfa_verify.json")
 
 
@@ -236,6 +244,9 @@ def mfa_email_otp() -> HTMLResponse:
 
 @app.get("/change-password", response_class=HTMLResponse)
 def change_password_page(request: Request) -> HTMLResponse:
+    guard = require_role(request, ALL_LOGGED_IN_ROLES)
+    if guard:
+        return guard
     return render_page(request, "auth/change_password.html", "auth/change_password.json")
 
 
@@ -333,6 +344,109 @@ def fragment_presence(request: Request, entity: str, entity_id: str) -> HTMLResp
     )
 
 
+# --- Mock Interactive API Endpoints for Standalone Frontend Testing ---
+
+@app.post("/api/cadets/{cadet_id}/rank/promote")
+def mock_rank_promote(
+    request: Request,
+    cadet_id: str,
+    new_rank: str = Form("CPL"),
+    reason_category: str = Form("Merit"),
+    reason_text: str = Form(""),
+    effective_date: str = Form(""),
+):
+    guard = require_role(request, ["ANO"])
+    if guard:
+        return guard
+    ctx, _, _ = build_base_context(request)
+    officer = ctx["user"]["full_name"]
+    record_rank_change(cadet_id, "PROMOTED", new_rank, reason_category, reason_text or "Promoted by ANO", f"{officer} (ANO)")
+    return RedirectResponse(url=f"/cadets/{cadet_id}/rank", status_code=303)
+
+
+@app.post("/api/cadets/{cadet_id}/rank/demote")
+def mock_rank_demote(
+    request: Request,
+    cadet_id: str,
+    new_rank: str = Form("CADET"),
+    reason_category: str = Form("Disciplinary"),
+    reason_text: str = Form(""),
+    effective_date: str = Form(""),
+):
+    guard = require_role(request, ["ANO"])
+    if guard:
+        return guard
+    ctx, _, _ = build_base_context(request)
+    officer = ctx["user"]["full_name"]
+    record_rank_change(cadet_id, "DEMOTED", new_rank, reason_category, reason_text or "Demoted by ANO", f"{officer} (ANO)")
+    return RedirectResponse(url=f"/cadets/{cadet_id}/rank", status_code=303)
+
+
+@app.post("/api/parent/child/{child_id}/visibility")
+async def mock_parent_visibility(request: Request, child_id: str):
+    guard = require_role(request, ["PARENT"])
+    if guard:
+        return guard
+    form = await request.form()
+    updates = {
+        k.replace("visibility_", ""): str(v)
+        for k, v in form.items()
+        if k.startswith("visibility_")
+    }
+    ctx, _, _ = build_base_context(request)
+    update_child_visibility(child_id, updates, f"{ctx['user']['full_name']} (Parent)")
+    return RedirectResponse(url=f"/parent/child/{child_id}/sharing", status_code=303)
+
+
+@app.post("/api/parent/consents/{consent_id}/respond")
+def mock_parent_consent_respond(
+    request: Request,
+    consent_id: str,
+    response: str = Form("APPROVED"),
+    notes: str = Form(""),
+):
+    guard = require_role(request, ["PARENT"])
+    if guard:
+        return guard
+    record_consent_decision(consent_id, response, notes)
+    return RedirectResponse(url="/parent/consents", status_code=303)
+
+
+@app.post("/api/attendance/sheets/{sheet_id}/{action}", response_class=HTMLResponse)
+def mock_attendance_action(sheet_id: str, action: str) -> HTMLResponse:
+    return HTMLResponse(f'<div class="alert alert-success text-sm">Sheet {sheet_id}: {action} recorded (dev mock).</div>')
+
+
+@app.post("/api/leave", response_class=HTMLResponse)
+def mock_leave_create() -> HTMLResponse:
+    return HTMLResponse('<div class="alert alert-success text-sm">Leave request submitted to Squad Leader (dev mock).</div>')
+
+
+@app.post("/api/leave/{leave_id}/{action}", response_class=HTMLResponse)
+def mock_leave_action(leave_id: str, action: str) -> HTMLResponse:
+    return HTMLResponse(f'<div class="alert alert-success text-sm">Leave {leave_id}: {action} recorded (dev mock).</div>')
+
+
+@app.post("/api/notices", response_class=HTMLResponse)
+def mock_notice_create() -> HTMLResponse:
+    return HTMLResponse('<div class="alert alert-success text-sm">Notice published to selected scope (dev mock).</div>')
+
+
+@app.post("/api/cadets/import", response_class=HTMLResponse)
+def mock_csv_import() -> HTMLResponse:
+    return HTMLResponse('<div class="alert alert-success text-sm">Mock CSV validated: 8 cadets ready for import.</div>')
+
+
+@app.post("/api/cadets/{cadet_id}/move", response_class=JSONResponse)
+def mock_cadet_move(cadet_id: str) -> JSONResponse:
+    return JSONResponse({"ok": True, "cadet_id": cadet_id})
+
+
+@app.post("/api/camps/{camp_id}/{action}", response_class=HTMLResponse)
+def mock_camp_action(camp_id: str, action: str) -> HTMLResponse:
+    return HTMLResponse(f'<div class="alert alert-success text-sm">Camp {camp_id}: {action} submitted (dev mock).</div>')
+
+
 @app.post("/dev/emit", response_class=JSONResponse)
 def dev_emit_event(body: dict[str, Any]) -> JSONResponse:
     state = _get_live_state()
@@ -354,7 +468,7 @@ def dev_emit_event(body: dict[str, Any]) -> JSONResponse:
         entity_id = entity_id or state["sheet_id"]
         if len(state["presence_viewers"]) == 1:
             state["presence_viewers"].append(
-                {"id": "11111111-1111-4111-8111-111111111104", "name": "Lt. Meera Iyer (ANO)"}
+                {"id": "usr-meera-iyer-ano", "name": "Lt. Meera Iyer (ANO)"}
             )
         else:
             state["presence_viewers"] = state["presence_viewers"][:1]
@@ -367,7 +481,7 @@ def dev_emit_event(body: dict[str, Any]) -> JSONResponse:
         "scope_id": "22222222-2222-4222-8222-222222222201",
         "entity": "attendance_sheet" if ("attendance" in event_name or "presence" in event_name) else "unit_event",
         "entity_id": entity_id,
-        "actor_id": "11111111-1111-4111-8111-111111111103",
+        "actor_id": "usr-rahul-deshmukh-2023-0034",
         "at": datetime.now(timezone.utc).isoformat(),
         "message": f"Simulated {event_name} event from Dev Panel",
     }
@@ -401,7 +515,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "scope_id": "22222222-2222-4222-8222-222222222201",
                         "entity": msg.get("entity", "attendance_sheet"),
                         "entity_id": msg.get("entity_id", ""),
-                        "actor_id": "11111111-1111-4111-8111-111111111103",
+                        "actor_id": "usr-rahul-deshmukh-2023-0034",
                         "at": datetime.now(timezone.utc).isoformat(),
                         "message": f"Presence event: {msg.get('type')}",
                     }
@@ -435,5 +549,3 @@ def custom_http_exception_handler(request: Request, exc: StarletteHTTPException)
         extra={"message": str(exc.detail)},
         status_code=exc.status_code,
     )
-
-

@@ -1,1 +1,8 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "stock_items": [
+    { "item": "Khaki Uniform Shirt", "size": "M (38)", "in_stock": 28, "issued": 64, "condition": "Good" },
+    { "item": "Khaki Uniform Trousers", "size": "32", "in_stock": 22, "issued": 62, "condition": "Good" },
+    { "item": "DMS Ankle Boots", "size": "UK 8", "in_stock": 14, "issued": 45, "condition": "Serviceable" },
+    { "item": "NCC Rifle Green Beret", "size": "Free", "in_stock": 35, "issued": 140, "condition": "New" }
+  ]
+}

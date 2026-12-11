@@ -1,4 +1,4 @@
-﻿{
+{
   "cadets": [
     {"id": "usr-arjun-singh-2026-0142", "cadet_no": "NCC-2026-0142", "full_name": "Arjun Singh", "rank": "CADET", "company": "Alpha Coy", "squad": "Squad 1", "attendance_pct": 92, "status": "Active"},
     {"id": "usr-kavya-singh-2025-0211", "cadet_no": "NCC-2025-0211", "full_name": "Kavya Singh", "rank": "LCPL", "company": "Bravo Coy", "squad": "Squad 2", "attendance_pct": 88, "status": "Active"},

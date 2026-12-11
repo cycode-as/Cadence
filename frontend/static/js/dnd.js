@@ -1,4 +1,4 @@
-﻿/**
+/**
  * CADENCE Drag-and-Drop Utility (SortableJS wrapper for squad board)
  */
 (function () {

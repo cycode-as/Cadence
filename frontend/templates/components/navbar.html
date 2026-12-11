@@ -1,21 +1,26 @@
-  {% if user.role == "GUEST" %}
-  {# Guest Header #}
-  <div class="navbar bg-base-100 border-b border-[var(--cadence-border)]">
-    <div class="container mx-auto">
-      <div class="flex-1">
-        <a href="/" class="text-xl font-bold text-[var(--cadence-olive)]">CADENCE</a>
-        <span class="ml-2 text-xs text-[var(--cadence-muted)]">NCC Management</span>
-      </div>
-      <div class="flex-none gap-2">
-        <a href="/" class="btn btn-ghost btn-sm">Home</a>
-        <a href="/exam-resources" class="btn btn-ghost btn-sm">Exam Resources</a>
-        <a href="/notices" class="btn btn-ghost btn-sm">Notices</a>
-        <a href="/login" class="btn btn-cadence btn-sm">Sign In</a>
-      </div>
+{% if user and user.role == "GUEST" %}
+<header class="navbar bg-base-100 border-b border-[var(--cadence-border)] sticky top-0 z-30 px-4">
+  <div class="max-w-7xl mx-auto w-full flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <a href="/" class="text-xl font-bold text-[var(--cadence-olive)]">CADENCE</a>
+      <span class="text-xs text-[var(--cadence-muted)] hidden sm:inline">NCC Unit Portal</span>
     </div>
+    <nav class="flex items-center gap-2" aria-label="Guest navigation">
+      <a href="/" class="btn btn-ghost btn-sm">Home</a>
+      <a href="/exam-resources" class="btn btn-ghost btn-sm">Exam Resources</a>
+      <button
+        type="button"
+        onclick="toggleCadenceTheme()"
+        class="btn btn-ghost btn-xs sm:btn-sm border border-[var(--cadence-border)]"
+        aria-label="Toggle dark or light theme"
+      >
+        <span id="theme-toggle-label">Dark</span>
+      </button>
+      <a href="/login" class="btn btn-cadence btn-sm">Sign In</a>
+    </nav>
   </div>
-  {% else %}
-  {# Regular authenticated header #}
+</header>
+{% else %}
 <header class="cadence-navbar sticky top-0 z-30 px-4 py-2.5 shadow-sm">
   <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">
@@ -31,7 +36,7 @@
       </label>
       {% endif %}
 
-      <a href="{{ '/dashboard' if user and user.role != 'GUEST' else '/' }}" class="flex items-center gap-2.5 min-w-0">
+      <a href="{{ '/parent' if user and user.role == 'PARENT' else ('/dashboard' if user and user.role != 'GUEST' else '/') }}" class="flex items-center gap-2.5 min-w-0">
         <span class="w-8 h-8 rounded-md bg-[#4A5D23] border border-[#C3B091] flex items-center justify-center font-bold text-xs tracking-wider text-white shrink-0">
           NCC
         </span>
@@ -73,11 +78,13 @@
             aria-label="Account menu"
           >
             <div class="w-7 h-7 rounded-full bg-[#4A5D23] border border-[#C3B091] flex items-center justify-center text-xs font-bold uppercase">
-              {{ user.full_name[:2] }}
+              {{ (user.full_name or 'U')[:2] }}
             </div>
             <div class="hidden md:block text-left leading-tight">
               <div class="text-xs font-semibold">{{ user.full_name }}</div>
-              <div class="text-[10px] text-[#C3B091]">{{ user.rank }} &middot; {{ user.role }}</div>
+              <div class="text-[10px] text-[#C3B091]">
+                {% if user.rank %}{{ user.rank }} &middot; {% endif %}{{ user.role }}
+              </div>
             </div>
           </button>
           <ul
@@ -88,8 +95,10 @@
               {{ user.scope_type }}: {{ user.scope_name }}
             </li>
             <li><a href="/change-password">Change Password</a></li>
+            {% if user.role in ['ANO', 'CO'] %}
             <li><a href="/mfa/setup">MFA Security Setup</a></li>
             <li><a href="/mfa/verify">MFA Verify Screen</a></li>
+            {% endif %}
             <li class="border-t border-[var(--cadence-border)] mt-1 pt-1">
               <form method="post" action="/auth/logout" class="w-full p-0">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token | default('') }}" />
@@ -107,6 +116,5 @@
       {% endif %}
     </div>
   </div>
-</header>
 </header>
 {% endif %}

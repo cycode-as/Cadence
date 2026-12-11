@@ -1,4 +1,4 @@
-﻿{
+{
   "child": {
     "id": "usr-kavya-singh-2025-0211",
     "cadet_no": "NCC-2025-0211",
@@ -22,14 +22,14 @@
   ],
   "change_history": [
     {
-      "date": "2025-09-15T10:30:00Z",
+      "date": "__REL_TS_-20d__",
       "section": "Academics",
       "from_level": "FULL",
       "to_level": "SUMMARY",
       "by_whom": "Mr. Suresh Singh (Parent)"
     },
     {
-      "date": "2025-08-01T14:00:00Z",
+      "date": "__REL_TS_-45d__",
       "section": "Medical",
       "from_level": "SUMMARY",
       "to_level": "HIDDEN",

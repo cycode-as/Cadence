@@ -1,4 +1,4 @@
-﻿"""Fix syntax errors introduced by add_role_guards.py"""
+"""Fix syntax errors introduced by add_role_guards.py"""
 import re
 from pathlib import Path
 

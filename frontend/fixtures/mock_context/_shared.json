@@ -1,10 +1,10 @@
 {
   "csrf_token": "dev-csrf-token-cadence-2026",
   "contingent": {
-    "name": "St. Xavier''s College Contingent",
+    "name": "St. Xavier's College Contingent",
     "unit_code": "1 MAH BN NCC",
     "wing": "Army",
-    "institution": "St. Xavier''s College, Mumbai"
+    "institution": "St. Xavier's College, Mumbai"
   },
   "roles": {
     "CADET": {
@@ -20,7 +20,7 @@
         "squad": "Squad 1",
         "scope_type": "SELF",
         "scope_name": "Alpha Coy, Squad 1",
-        "enrolment_date": "2024-07-15"
+        "enrolment_date": "__REL_DATE_-220d__"
       },
       "bell": { "unread_notices": 2, "pending_actions": 0 },
       "nav_items": [
@@ -53,7 +53,7 @@
         "squad": "Squad 1",
         "scope_type": "SQUAD",
         "scope_name": "Alpha Coy, Squad 1",
-        "enrolment_date": "2023-07-10"
+        "enrolment_date": "__REL_DATE_-540d__"
       },
       "bell": { "unread_notices": 1, "pending_actions": 3 },
       "nav_items": [
@@ -112,8 +112,8 @@
         "company": null,
         "squad": null,
         "scope_type": "CONTINGENT",
-        "scope_name": "St. Xavier''s College Contingent",
-        "appointment_date": "2021-08-01"
+        "scope_name": "St. Xavier's College Contingent",
+        "appointment_date": "__REL_DATE_-1100d__"
       },
       "bell": { "unread_notices": 1, "pending_actions": 7 },
       "nav_items": [
@@ -154,8 +154,8 @@
         "company": null,
         "squad": null,
         "scope_type": "CONTINGENT",
-        "scope_name": "St. Xavier''s College Contingent",
-        "appointment_date": "2018-01-15"
+        "scope_name": "St. Xavier's College Contingent",
+        "appointment_date": "__REL_DATE_-1800d__"
       },
       "bell": { "unread_notices": 0, "pending_actions": 3 },
       "nav_items": [

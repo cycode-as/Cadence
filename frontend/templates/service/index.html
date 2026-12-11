@@ -1,5 +1,28 @@
 {% extends "base.html" %}
-{% block title %}Service ? CADENCE{% endblock %}
+{% from "components/stat_card.html" import render_stat_card %}
+{% from "components/data_table.html" import render_data_table %}
+{% block title %}Community Service — CADENCE{% endblock %}
 {% block content %}
-<div class="space-y-6"><h1 class="text-2xl font-bold">Community Service</h1><div class="cadence-card p-5"><p>Service activities and participation hours</p></div></div>
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Community &amp; Social Service (SSCD)</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Tree plantation, Swachh Bharat drives, blood donation camps, and verified hours.</p>
+  </div>
+
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    {{ render_stat_card("Total Unit Hours", "340 hrs", "Verified SSCD participation", "Active", "badge-success", None, "emerald") }}
+    {{ render_stat_card("Drives Logged", activities | length, "Current training year", "SSCD", "badge-khaki", None, "olive") }}
+    {{ render_stat_card("Avg Cadet Hours", "14 hrs", "Per active cadet", "Target 12h", "badge-info", None, "navy") }}
+  </div>
+
+  <section class="cadence-card p-5">
+    {{ render_data_table(columns=[
+      {"key": "title", "label": "Activity"},
+      {"key": "type", "label": "Drive Type"},
+      {"key": "date_label", "label": "Date"},
+      {"key": "hours", "label": "Hours"},
+      {"key": "status", "label": "Verification"}
+    ], rows=activities) }}
+  </section>
+</div>
 {% endblock %}

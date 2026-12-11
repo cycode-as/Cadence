@@ -1,5 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Promotions ? CADENCE{% endblock %}
+{% from "components/data_table.html" import render_data_table %}
+{% block title %}Rank Promotions — CADENCE{% endblock %}
 {% block content %}
-<div class="space-y-6"><h1 class="text-2xl font-bold">Rank Promotions</h1><div class="cadence-card p-5"><p>Promotion proposals and approvals</p></div></div>
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Rank Promotion Proposals</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">JUO proposals and ANO rank management actions.</p>
+    </div>
+    {% if user.role == "ANO" %}
+    <a href="/cadets/usr-kavya-singh-2025-0211/rank" class="btn btn-sm btn-cadence">Manage Kavya Rank</a>
+    {% endif %}
+  </div>
+
+  <section class="cadence-card p-5">
+    {{ render_data_table(columns=[
+      {"key": "cadet_name", "label": "Cadet"},
+      {"key": "from_rank", "label": "From"},
+      {"key": "to_rank", "label": "Proposed Rank"},
+      {"key": "proposed_by", "label": "Proposed By"},
+      {"key": "status", "label": "Status"}
+    ], rows=proposals) }}
+  </section>
+</div>
 {% endblock %}

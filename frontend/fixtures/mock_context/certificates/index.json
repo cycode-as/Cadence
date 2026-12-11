@@ -1,1 +1,29 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "selected_cert": null,
+  "certificates": [
+    {
+      "id": "cert-001",
+      "serial_no": "MAH/BN1/B/0412",
+      "cadet_name": "Vikram Singh",
+      "level": "B",
+      "grade": "A",
+      "issued_on": "__REL_DATE_-120d__"
+    },
+    {
+      "id": "cert-002",
+      "serial_no": "MAH/BN1/B/0419",
+      "cadet_name": "Rahul Deshmukh",
+      "level": "B",
+      "grade": "A",
+      "issued_on": "__REL_DATE_-120d__"
+    },
+    {
+      "id": "cert-003",
+      "serial_no": "MAH/BN1/A/0881",
+      "cadet_name": "Kavya Singh",
+      "level": "A",
+      "grade": "B",
+      "issued_on": "__REL_DATE_-200d__"
+    }
+  ]
+}

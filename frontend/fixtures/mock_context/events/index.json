@@ -1,1 +1,30 @@
-{"cadets": [], "allowed_actions": []}
+{
+  "view": "list",
+  "selected_event": null,
+  "events": [
+    {
+      "id": "evt-001",
+      "title": "Republic Day Contingent Selection",
+      "type": "Ceremonial",
+      "date_label": "__REL_DATE_+7d__",
+      "venue": "College Main Ground",
+      "status": "Upcoming"
+    },
+    {
+      "id": "evt-002",
+      "title": "Inter-Company Drill Competition",
+      "type": "Competition",
+      "date_label": "__REL_DATE_+14d__",
+      "venue": "1 MAH Bn Parade Ground",
+      "status": "Open"
+    },
+    {
+      "id": "evt-003",
+      "title": "Annual Firing Range Practice",
+      "type": "Weapon Training",
+      "date_label": "__REL_DATE_-5d__",
+      "venue": "Colaba Range",
+      "status": "Completed"
+    }
+  ]
+}

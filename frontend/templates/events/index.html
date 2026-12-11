@@ -1,5 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Events ? CADENCE{% endblock %}
+{% from "components/data_table.html" import render_data_table %}
+{% block title %}Events &amp; Calendar — CADENCE{% endblock %}
 {% block content %}
-<div class="space-y-6"><h1 class="text-2xl font-bold">Events Calendar</h1><div class="cadence-card p-5"><p>Parades, competitions and special events</p></div></div>
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Unit Events &amp; Ceremonies</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Parades, firing practice, Blood Donation, and Republic Day selections.</p>
+    </div>
+    <a href="/events/calendar" class="btn btn-sm btn-outline">Calendar View</a>
+  </div>
+
+  {% if selected_event %}
+  <div class="cadence-card p-5 border-l-4 border-l-[#1B2A4A]">
+    <h2 class="font-bold text-lg">{{ selected_event.title }}</h2>
+    <p class="text-sm text-[var(--cadence-muted)] mt-1">{{ selected_event.date_label }} &middot; {{ selected_event.venue }}</p>
+  </div>
+  {% endif %}
+
+  <section class="cadence-card p-5">
+    {{ render_data_table(columns=[
+      {"key": "title", "label": "Event"},
+      {"key": "type", "label": "Type"},
+      {"key": "date_label", "label": "Date"},
+      {"key": "venue", "label": "Venue"},
+      {"key": "status", "label": "Status"}
+    ], rows=events) }}
+  </section>
+</div>
 {% endblock %}

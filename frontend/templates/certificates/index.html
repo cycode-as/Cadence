@@ -1,5 +1,29 @@
 {% extends "base.html" %}
-{% block title %}Certificates ? CADENCE{% endblock %}
+{% from "components/data_table.html" import render_data_table %}
+{% block title %}Certificates — CADENCE{% endblock %}
 {% block content %}
-<div class="space-y-6"><h1 class="text-2xl font-bold">Certificates</h1><div class="cadence-card p-5"><p>Your earned certificates and records</p></div></div>
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">NCC Certificate Records</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Issued A, B, and C Certificate records and verification codes.</p>
+  </div>
+
+  {% if selected_cert %}
+  <div class="cadence-card p-6 border-l-4 border-l-[#4A5D23]">
+    <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)]">Certificate Record</div>
+    <h2 class="text-xl font-bold mt-1">{{ selected_cert.level }} Certificate — {{ selected_cert.cadet_name }}</h2>
+    <p class="text-sm mt-1">Grade: <strong>{{ selected_cert.grade }}</strong> &middot; Serial: <code>{{ selected_cert.serial_no }}</code></p>
+  </div>
+  {% endif %}
+
+  <section class="cadence-card p-5">
+    {{ render_data_table(columns=[
+      {"key": "serial_no", "label": "Serial No"},
+      {"key": "cadet_name", "label": "Cadet"},
+      {"key": "level", "label": "Level"},
+      {"key": "grade", "label": "Grade"},
+      {"key": "issued_on", "label": "Issued"}
+    ], rows=certificates) }}
+  </section>
+</div>
 {% endblock %}

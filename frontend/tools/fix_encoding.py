@@ -1,4 +1,4 @@
-﻿"""Fix encoding issues across all templates and fixtures."""
+"""Fix encoding issues across all templates and fixtures."""
 import sys
 from pathlib import Path
 

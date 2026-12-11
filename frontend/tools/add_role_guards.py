@@ -1,4 +1,4 @@
-﻿"""Add role guards to all page routers."""
+"""Add role guards to all page routers."""
 import sys
 from pathlib import Path
 import re

@@ -1,4 +1,4 @@
-﻿{# Reusable sortable data table with pagination, empty state, loading state #}
+{# Reusable sortable data table with pagination, empty state, loading state #}
 {% macro render_data_table(columns, rows, options={}) %}
 {% set table_id = options.get('id', 'data-table') %}
 {% set sortable = options.get('sortable', true) %}
@@ -50,10 +50,15 @@
         <tr class="hover:bg-base-100 dark:hover:bg-base-200/50 transition">
           {% for col in columns %}
           <td class="{{ col.get('class', '') }}">
+            {% set cell_val = row.get(col.key) %}
             {% if col.get('render') %}
               {{ col.render(row) | safe }}
+            {% elif col.key == 'actions' and cell_val and cell_val is string and cell_val.startswith('<') %}
+              {{ cell_val | safe }}
+            {% elif cell_val is not none %}
+              {{ cell_val }}
             {% else %}
-              {{ row.get(col.key, '—') }}
+              &mdash;
             {% endif %}
           </td>
           {% endfor %}

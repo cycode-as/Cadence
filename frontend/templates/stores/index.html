@@ -1,5 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Stores ? CADENCE{% endblock %}
+{% from "components/data_table.html" import render_data_table %}
+{% block title %}Uniform &amp; Equipment Stores — CADENCE{% endblock %}
 {% block content %}
-<div class="space-y-6"><h1 class="text-2xl font-bold">Stores Management</h1><div class="cadence-card p-5"><p>Uniform and equipment issue/return</p></div></div>
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Unit Quartermaster Stores</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Khaki uniform sets, boots, berets, and training equipment stock &amp; issues.</p>
+  </div>
+
+  <section class="cadence-card p-5">
+    <h2 class="font-bold mb-3">Inventory Summary</h2>
+    {{ render_data_table(columns=[
+      {"key": "item", "label": "Item"},
+      {"key": "size", "label": "Size"},
+      {"key": "in_stock", "label": "In Stock"},
+      {"key": "issued", "label": "Issued"},
+      {"key": "condition", "label": "Condition"}
+    ], rows=stock_items) }}
+  </section>
+</div>
 {% endblock %}

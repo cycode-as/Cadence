@@ -1,4 +1,4 @@
-﻿"""Visual inspection analyzer for CADENCE frontend."""
+"""Visual inspection analyzer for CADENCE frontend."""
 import re
 from fastapi.testclient import TestClient
 from frontend.dev_server import app

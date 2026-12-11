@@ -1,4 +1,4 @@
-﻿{% extends "base.html" %}
+{% extends "base.html" %}
 {% block title %}Mark Attendance — CADENCE{% endblock %}
 
 {% block content %}
@@ -63,18 +63,27 @@
       </div>
 
       {% if 'SUBMIT' in allowed_actions %}
+      {% from 'components/confirm_modal.html' import render_confirm_modal %}
       <div class="mt-6 flex justify-end gap-3">
         <button type="button" class="btn btn-outline" onclick="history.back()">Cancel</button>
         <button
           type="button"
           class="btn btn-cadence"
-          hx-post="/api/attendance/sheets/{{ sheet.id }}/submit"
-          hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
-          hx-confirm="Submit this attendance sheet for review?"
+          onclick="document.getElementById('submit_sheet_modal').showModal()"
         >
           Submit for Review
         </button>
       </div>
+      {{ render_confirm_modal(
+        modal_id="submit_sheet_modal",
+        title="Submit Attendance Sheet",
+        message="Submit this attendance sheet for JUO review? You will not be able to edit it unless returned.",
+        confirm_text="Submit Sheet",
+        confirm_class="btn-cadence",
+        hx_post="/api/attendance/sheets/" ~ sheet.id ~ "/submit",
+        hx_target="#sheet-" ~ sheet.id,
+        csrf_token=csrf_token
+      ) }}
       {% endif %}
     </div>
   </div>

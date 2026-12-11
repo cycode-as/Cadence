@@ -1,4 +1,4 @@
-﻿<div id="leave-queue" hx-trigger="leave.updated from:body" hx-get="/fragments/leave/queue" hx-swap="outerHTML">
+<div id="leave-queue" hx-trigger="leave.updated from:body" hx-get="/fragments/leave/queue" hx-swap="outerHTML">
   {% for leave in items %}
   <div class="cadence-card p-4 mb-3">
     <a href="/leave/{{ leave.id }}" class="font-medium link link-primary">{{ leave.cadet_name }}</a>

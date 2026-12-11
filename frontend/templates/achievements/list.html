@@ -1,5 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Achievements ? CADENCE{% endblock %}
+{% from "components/data_table.html" import render_data_table %}
+{% block title %}Achievements &amp; Commendations — CADENCE{% endblock %}
 {% block content %}
-<div class="space-y-6"><h1 class="text-2xl font-bold">Achievements & Awards</h1><div class="cadence-card p-5"><p>Medals, commendations and service awards</p></div></div>
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Cadet Achievements &amp; Commendations</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Medals, drill trophies, firing awards, and battalion commendations.</p>
+  </div>
+
+  <section class="cadence-card p-5">
+    {{ render_data_table(columns=[
+      {"key": "cadet_name", "label": "Cadet"},
+      {"key": "title", "label": "Award / Medal"},
+      {"key": "level", "label": "Level"},
+      {"key": "issuer", "label": "Issued By"},
+      {"key": "date_label", "label": "Date"}
+    ], rows=achievements) }}
+  </section>
+</div>
 {% endblock %}

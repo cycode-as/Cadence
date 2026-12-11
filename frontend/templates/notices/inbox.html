@@ -1,10 +1,10 @@
-﻿{% extends "base.html" %}
+{% extends "base.html" %}
 {% block title %}Notices — CADENCE{% endblock %}
 {% block content %}
 <div class="container mx-auto px-4 py-6 max-w-5xl">
   <div class="flex justify-between items-center mb-6">
     <h1 class="text-2xl font-bold">Unit Notices</h1>
-    {% if user.role in ['ANO', 'CO'] %}
+    {% if user.role in ['JUO', 'ANO', 'CO'] %}
     <a href="/notices/new" class="btn btn-cadence">Create Notice</a>
     {% endif %}
   </div>
