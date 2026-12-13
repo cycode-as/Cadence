@@ -1,121 +1,85 @@
 CADENCE
+
 Smarter Coordination. Stronger Cadet Operations.
 
-CADENCE is a role-based web platform that digitizes NCC (National Cadet Corps) operations at institute level. It replaces paper registers and WhatsApp groups with one workspace for cadet records, attendance, leave, training, camps, exams, promotions and approvals, with every action traceable.
+CADENCE is a role-based web platform that digitizes NCC (National Cadet Corps) operations at institute level. It replaces paper registers and chat groups with one secure workspace where every user sees only what their role allows.
 
-Live demo: https://q.me-qr.com/fkiw1d1h (QR short link to the deployed app)
+Live demo: https://q.me-qr.com/fkiw1d1h
 
-Why CADENCE?
-
-NCC units often run on scattered spreadsheets, paper registers and chat groups. That causes fragmented cadet records, slow attendance and leave approvals, scheduling conflicts, delayed communication and little visibility into a cadet's full journey. CADENCE brings these into one secure platform where every user sees only what their role allows.
-
-Scope
-
-Army Wing, one battalion with multiple college contingents. Web application only.
-
-Included
-
-Role-based dashboards and navigation for every role
-Parade attendance with an approval chain (Cadet Leader, JUO, ANO, then locked)
-Leave workflow with escalation to the CO
-Notices, exam-resource links (A, B, C), reports with CSV export, audit log
-Training schedules, camps with venue and location, certificates and exams, events and competitions
-Rank promotion and demotion by the ANO, with reasons and history
-Academic status and history, achievements, community service, stores, welfare and discipline
-Digital twin: a unified, rules-based profile of each cadet, filtered by viewer role
+Project details
+Group: G-17 | Team NEXUS
+Institute: Acropolis Institute of Technology and Research
+Department: Computer Science and Engineering (Cyber Security)
+Session: 2026-2027
+Guides: Dr. Vandana Kate, Prof. Anamika Joshi
+Team: Ananya Sharma, Shambhavi Pandit, Anisha Bairagi
+Features
+Role-based dashboards for every role
+Attendance with an approval chain, and a leave workflow
+Cadet records and a digital twin (rules-based profile, filtered by viewer role)
+Rank promotion and demotion by the ANO, with history
+Training, camps with location, certificates and exams, events
+Academics, achievements, community service, stores, welfare
 Parent portal with granular visibility and consent control
-Live updates, charts with drill-down, drag-and-drop and scroll caching
+Notices, reports (CSV), audit log, live updates, charts with drill-down
+
+Not included: mobile apps, QR attendance, offline sync, PDF export, AI predictions, GPS tracking, biometrics, Aadhaar storage.
 
 Roles
 
-Chain of command: CO > ANO > JUO > Cadet Leader > Cadet. Orders flow down, reports flow up.
+Chain of command: CO > ANO > JUO > Cadet Leader > Cadet
 
-Role	Typical rank	Scope	What they do
-CO	Officer	Whole battalion	Camp approvals, escalated leave, audit log, battalion-wide oversight
-ANO	Officer	Own institute (contingent)	Enrol cadets, assign roles, promote or demote, create parades and camps, final approvals
-JUO	JUO	Own company	Review attendance, assign leaders, propose promotions
-Cadet Leader	Sgt, Cpl, LCpl	Own squad	Mark attendance, collect and forward leave
-Cadet	Cadet	Own record	View twin, apply for leave, register for camps
-Parent	Guardian	Linked ward only	View the ward's record within consent limits
-Guest	None	Public	Public notices and exam links
+CO: whole battalion
+ANO: own institute
+JUO: own company
+Cadet Leader: own squad
+Cadet: own record
+Parent: linked ward only
+Guest: public pages
 
-Rank and app role are stored separately, so a Sergeant can hold the Cadet Leader role. Permission = role + scope, enforced on the server for every request.
+Permissions are checked on the server for every request.
 
-Architecture
-Layer	Technology
-Frontend	Jinja2 server-rendered pages, HTMX, Tailwind CSS and DaisyUI (CDN), Chart.js, SortableJS, plain JavaScript
-Backend	Python, FastAPI
-Database	PostgreSQL (SQLAlchemy and Alembic)
-Real-time	FastAPI WebSockets
-Auth	JWT in httpOnly cookies, rotating refresh tokens, Argon2 password hashing, TOTP and email OTP for MFA
-Deployment	Docker, cloud host with managed PostgreSQL and WebSocket support
-
-No Node.js, npm or React is used.
-
-How live updates work: the server sends a small WebSocket event (event name, scope, entity id, no record data). The browser re-fetches only the affected page fragment with HTMX, so permissions are re-checked on every refresh.
-
-Security by design: role checks run in the backend on every request, not by hiding buttons. Sensitive actions (approvals, edits, rank changes) write to an append-only audit log. Many cadets are minors, so the design follows the principles of India's DPDP Act 2023: guardian consent, data minimization and a visibility ceiling that parents can lower but never exceed.
-
+Tech stack
+Frontend: Jinja2, HTMX, Tailwind CSS, DaisyUI, Chart.js
+Backend: Python, FastAPI
+Database: PostgreSQL
+Real-time: WebSockets
+Auth: JWT cookies, MFA
 Repository structure
 Cadence/
-├── backend/      # FastAPI app: auth, MFA, permissions, WebSockets, attendance, leave, reports, audit
-├── frontend/     # Pages, templates, static assets, mock fixtures, dev server, checker tools
-│   ├── templates/    # Jinja2 pages and reusable components
-│   ├── static/       # JavaScript (live updates, charts, drag-drop) and CSS
-│   ├── pages/        # Thin routers that render templates
-│   ├── fixtures/     # Mock JSON data used by the standalone dev server
-│   └── tools/        # check_all.py and helper scripts
-├── database/     # Models, migrations, seed data, roster and organisation APIs
-└── docs/         # Contracts between the three parts
-Branches and workflow
-Branch	Area
-main	Merge only. Always deployable.
-backend	Work inside backend/
-frontend	Work inside frontend/
-database	Work inside database/ plus deploy files
-Commit only to your own branch and inside your own folder.
-Open a pull request into main regularly and review each other's PRs.
-After a merge, run git pull origin main on your branch.
-Contract changes go through a pull request to docs/ first, never in code first.
-Never commit secrets. This repository is public.
+  backend/    FastAPI app: auth, permissions, WebSockets, workflows
+  frontend/   templates, static files, mock data, dev server, checks
+  database/   models, migrations, seed data
+  docs/       contracts between the three parts
+Branches
+main: merge only
+backend: work in backend/
+frontend: work in frontend/
+database: work in database/
+
+Commit to your own branch, then open a pull request into main. Never commit secrets.
+
 Run the frontend locally
 
-The frontend runs on its own with mock data, so you can use it without the backend.
+The frontend runs on its own with mock data.
 
-powershell
-# from the repository root (Windows PowerShell)
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install fastapi "uvicorn[standard]" jinja2 python-multipart tzdata
 python -m uvicorn frontend.dev_server:app --reload --port 8001
 
-On macOS or Linux, activate with source .venv/bin/activate.
+Open http://127.0.0.1:8001 and switch roles with ?role=CADET, CADET_LEADER, JUO, ANO, CO, PARENT or GUEST.
 
-Open http://127.0.0.1:8001. The dev hub links to every page. Switch roles by adding ?role= to any URL:
+Run the automated checks:
 
-?role=CADET   ?role=CADET_LEADER   ?role=JUO   ?role=ANO   ?role=CO   ?role=PARENT   ?role=GUEST
-
-Examples: /dashboard?role=ANO, /me?role=CADET, /parent?role=PARENT, /camps?role=CADET.
-
-Automated checks (templates, fixtures, routes, role guards, links):
-
-powershell
 python -m frontend.tools.check_all
-
-Windows tips
-
-tzdata is required because Windows has no built-in time zone database (used for IST).
-Do not write JSON, HTML or Python files with PowerShell Out-File or Set-Content, because they add a byte-order mark that breaks JSON loading. Use an editor that saves UTF-8 without BOM.
-Project status
-Area	Status
-Problem, solution and role model	Documented
-Web frontend prototype (dashboards, twin, parent portal, camps, and more)	Prototyped on mock data
-Backend APIs, MFA, live WebSockets	Prototyped
-Test plan and evaluation criteria	Documented
-Backend and frontend integration	Pending
+Status
+Documented: problem, solution, role model, test plan
+Prototyped: web frontend on mock data, backend APIs, MFA, WebSockets
+Pending: backend and frontend integration
 Future scope
-Multi-unit trials and coordination
-Real-time event streaming at scale
-Multi-tier RBAC permission validation
-Expanded operational analytics
-Secure cloud deployment and scalability
+Multi-unit trials
+Real-time streaming at scale
+Multi-tier RBAC validation
+Expanded analytics
+Secure cloud deployment
