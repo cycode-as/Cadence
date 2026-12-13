@@ -150,7 +150,7 @@ async def custom_http_exception_handler(request: Request, exc: StarletteHTTPExce
                 if exc.status_code == 403
                 else ("errors/404.html" if exc.status_code == 404 else "errors/500.html")
             )
-            return templates.TemplateResponse(
+            resp = templates.TemplateResponse(
                 request=request,
                 name=tmpl,
                 context={
@@ -172,6 +172,8 @@ async def custom_http_exception_handler(request: Request, exc: StarletteHTTPExce
                 },
                 status_code=exc.status_code,
             )
+            ensure_csrf_cookie(request, resp)
+            return resp
 
     code_map = {
         401: "UNAUTHENTICATED",

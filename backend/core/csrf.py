@@ -15,26 +15,36 @@ CSRF_HEADER_NAME = "X-CSRF-Token"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 
 
+def _is_https_request(request: Request) -> bool:
+    """Return True if the client connection is HTTPS (direct or via TLS-terminating proxy)."""
+    if request.url.scheme == "https":
+        return True
+    forwarded_proto = request.headers.get("x-forwarded-proto", "")
+    first_proto = forwarded_proto.split(",")[0].strip().lower()
+    return first_proto == "https"
+
+
 def ensure_csrf_cookie(request: Request, response: Response | None = None) -> str:
-    """Return existing CSRF token from cookie or generate a fresh token."""
+    """Return existing CSRF token from cookie/request state or generate a fresh token."""
     existing = request.cookies.get(CSRF_COOKIE_NAME)
     if existing and len(existing) >= 16:
-        if response is not None:
-            response.set_cookie(
-                key=CSRF_COOKIE_NAME,
-                value=existing,
-                httponly=False,
-                samesite="lax",
-            )
-        return existing
+        token = existing
+    else:
+        state_token = getattr(request.state, "csrf_token", None)
+        if isinstance(state_token, str) and len(state_token) >= 16:
+            token = state_token
+        else:
+            token = secrets.token_urlsafe(32)
+            request.state.csrf_token = token
 
-    token = secrets.token_urlsafe(32)
     if response is not None:
         response.set_cookie(
             key=CSRF_COOKIE_NAME,
             value=token,
             httponly=False,
+            secure=_is_https_request(request),
             samesite="lax",
+            path="/",
         )
     return token
 
