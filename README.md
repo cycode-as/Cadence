@@ -6,13 +6,6 @@ CADENCE is a role-based web platform that digitizes NCC (National Cadet Corps) o
 
 Live demo: https://q.me-qr.com/fkiw1d1h
 
-Project details
-Group: G-17 | Team NEXUS
-Institute: Acropolis Institute of Technology and Research
-Department: Computer Science and Engineering (Cyber Security)
-Session: 2026-2027
-Guides: Dr. Vandana Kate, Prof. Anamika Joshi
-Team: Ananya Sharma, Shambhavi Pandit, Anisha Bairagi
 Features
 Role-based dashboards for every role
 Attendance with an approval chain, and a leave workflow
@@ -22,8 +15,6 @@ Training, camps with location, certificates and exams, events
 Academics, achievements, community service, stores, welfare
 Parent portal with granular visibility and consent control
 Notices, reports (CSV), audit log, live updates, charts with drill-down
-
-Not included: mobile apps, QR attendance, offline sync, PDF export, AI predictions, GPS tracking, biometrics, Aadhaar storage.
 
 Roles
 
