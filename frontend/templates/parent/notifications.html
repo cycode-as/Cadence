@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Parent Notifications — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Guardian Activity Alerts</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Consents and permitted milestone updates for your linked cadet(s).</p>
+  </div>
+
+  {% if notifications %}
+  <div class="cadence-card p-5 divide-y divide-[var(--cadence-border)]">
+    {% for n in notifications %}
+    <div class="py-3 flex items-center justify-between gap-3">
+      <div>
+        <div class="font-medium text-sm">{{ n.title }}</div>
+        <div class="text-xs text-[var(--cadence-muted)]">{{ n.kind }} &middot; {{ n.cadet_name }}</div>
+      </div>
+      <div class="text-right">
+        <span class="badge badge-xs badge-outline">{{ n.status }}</span>
+        <div class="text-xs text-[var(--cadence-muted)] mt-1">{{ n.timestamp[:10] }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+    <div class="cadence-card p-6">
+      {{ render_empty("No guardian alerts", "Pending consent requests and milestone notifications appear here.") }}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

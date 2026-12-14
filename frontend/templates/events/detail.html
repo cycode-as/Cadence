@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}{{ event.title }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="text-xs text-[var(--cadence-muted)] mb-1"><a href="/events" class="link link-hover">Events</a> / Detail</div>
+      <h1 class="text-2xl font-bold">{{ event.title }}</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">{{ event.event_type }} &middot; {{ event.event_date }} &middot; {{ event.location }}</p>
+    </div>
+    <div class="flex gap-2">
+      {% if can_register %}
+      <button type="button" class="btn btn-sm btn-cadence"
+              hx-post="/api/events/{{ event.id }}/register"
+              hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Register</button>
+      {% endif %}
+      {% if can_mark and cadets %}
+      <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('ev_att_modal').showModal()">Mark Attendance</button>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if event.description %}
+  <div class="cadence-card p-5 text-sm">{{ event.description }}</div>
+  {% endif %}
+
+  <section class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Registrations &amp; Attendance ({{ event.registered_count }} / {{ event.capacity }})</h2>
+    {% if event.registrations %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Cadet</th><th>Reg No</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for r in event.registrations %}
+          <tr>
+            <td class="font-medium">{{ r.cadet_name }}</td>
+            <td class="font-mono text-xs">{{ r.cadet_no }}</td>
+            <td><span class="badge badge-xs {{ 'badge-success' if r.status == 'ATTENDED' else 'badge-outline' }}">{{ r.status }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No registrations yet", "Cadets within scope can register or be marked attended.") }}
+    {% endif %}
+  </section>
+</div>
+
+{% if can_mark and cadets %}
+<dialog id="ev_att_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Mark Event Attendance</h3>
+    <form hx-post="/api/events/{{ event.id }}/attendance" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      <select name="status" class="select select-bordered select-sm w-full">
+        <option value="ATTENDED">Attended</option>
+        <option value="REGISTERED">Registered</option>
+        <option value="CANCELLED">Cancelled</option>
+      </select>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('ev_att_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Save</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

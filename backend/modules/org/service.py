@@ -457,6 +457,66 @@ def create_cadet(db: Session, actor: User, payload: CadetCreateRequest) -> dict[
     return _cadet_dict(cp)
 
 
+CADET_RANK_ORDER = [
+    Rank.CADET.value,
+    Rank.LCPL.value,
+    Rank.CPL.value,
+    Rank.SGT.value,
+    Rank.CQMS.value,
+    Rank.CSM.value,
+    Rank.JUO.value,
+    Rank.SUO.value,
+]
+
+
+def get_cadet_rank_history(db: Session, actor: User, cadet_id: str) -> list[dict[str, Any]]:
+    """Return scoped immutable RankHistory records for a cadet ordered newest-first."""
+    cp = _resolve_cadet_profile(db, cadet_id)
+    enforce_scope(
+        actor,
+        target_unit_id=cp.unit_id,
+        target_contingent_id=cp.contingent_id,
+        target_company_id=cp.company_id,
+        target_squad_id=cp.squad_id,
+        target_cadet_id=cp.user_id,
+    )
+    rows = (
+        db.query(RankHistory)
+        .filter(RankHistory.cadet_id == cp.id)
+        .order_by(RankHistory.created_at.desc())
+        .all()
+    )
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        from_val = (
+            row.from_rank.value
+            if row.from_rank and hasattr(row.from_rank, "value")
+            else (str(row.from_rank) if row.from_rank else None)
+        )
+        to_val = row.to_rank.value if hasattr(row.to_rank, "value") else str(row.to_rank)
+        action = "ASSIGNED"
+        if from_val in CADET_RANK_ORDER and to_val in CADET_RANK_ORDER:
+            if CADET_RANK_ORDER.index(to_val) > CADET_RANK_ORDER.index(from_val):
+                action = "PROMOTED"
+            elif CADET_RANK_ORDER.index(to_val) < CADET_RANK_ORDER.index(from_val):
+                action = "DEMOTED"
+        changed_by_name = (
+            row.changed_by.full_name if getattr(row, "changed_by", None) else "Officer"
+        )
+        items.append(
+            {
+                "id": row.id,
+                "from_rank": from_val,
+                "to_rank": to_val,
+                "action": action,
+                "reason": row.reason or "Rank updated",
+                "by_officer": changed_by_name,
+                "date": row.created_at.isoformat() if row.created_at else "",
+            }
+        )
+    return items
+
+
 def update_cadet_rank(
     db: Session, actor: User, cadet_id: str, payload: RankUpdateRequest
 ) -> dict[str, Any]:
@@ -1078,6 +1138,11 @@ def _resolve_target_scope_for_provisioning(
         return comp.unit_id, comp.contingent_id, ScopeType.COMPANY, comp.id, comp, None
 
     # CADET_LEADER or CADET -> assigned squad
+    if target_role == Role.PARENT:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Use Guardian Management (/admin/guardians) to provision PARENT accounts.",
+        )
     if not payload.squad_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1509,5 +1574,24 @@ def get_bell_counts(db: Session, user: User) -> dict[str, int]:
             LeaveRequest.status == LeaveStatus.PENDING_CO,
         )
         pending_actions += leave_q.count()
+    elif role_val == "PARENT":
+        from database.models import ConsentRecord, GuardianLink
+
+        linked_cadet_ids = [
+            gl.cadet_id
+            for gl in db.query(GuardianLink)
+            .filter(GuardianLink.parent_user_id == user.id, GuardianLink.verified.is_(True))
+            .all()
+        ]
+        if linked_cadet_ids:
+            pending_actions += (
+                db.query(ConsentRecord)
+                .filter(
+                    ConsentRecord.parent_user_id == user.id,
+                    ConsentRecord.cadet_id.in_(linked_cadet_ids),
+                    ConsentRecord.status == "PENDING",
+                )
+                .count()
+            )
 
     return {"unread_notices": unread_notices, "pending_actions": pending_actions}

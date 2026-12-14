@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Visibility Settings — {{ matrix.cadet_name }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Guardian Visibility Settings</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">
+        Cadet: <strong>{{ matrix.cadet_name }}</strong>
+        {% if matrix.is_adult %} &middot; <span class="badge badge-xs badge-warning">Adult (18+) Locked to Cadet Control</span>{% endif %}
+      </p>
+    </div>
+    <a href="/parent/child/{{ matrix.cadet_id }}" class="btn btn-sm btn-outline">Back to Cadet Summary</a>
+  </div>
+
+  <div class="cadence-card p-5 overflow-x-auto">
+    <table class="table table-sm">
+      <thead><tr><th>Section</th><th>Effective Access</th><th>Officer Ceiling</th><th>Configure</th></tr></thead>
+      <tbody>
+        {% for row in matrix.sections %}
+        <tr>
+          <td class="font-medium">{{ row.section }}</td>
+          <td><span class="badge badge-xs badge-khaki">{{ row.effective_level }}</span></td>
+          <td><span class="badge badge-xs badge-outline">{{ row.ceiling }}</span></td>
+          <td>
+            {% if is_parent and row.parent_locked %}
+            <span class="text-xs text-[var(--cadence-muted)]">Controlled by Cadet / ANO</span>
+            {% else %}
+            <form hx-post="/api/visibility/{{ matrix.cadet_id }}" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="flex items-center gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <input type="hidden" name="section" value="{{ row.section }}" />
+              <select name="level" class="select select-bordered select-xs">
+                <option value="HIDDEN" {% if row.level == 'HIDDEN' %}selected{% endif %}>HIDDEN</option>
+                <option value="SUMMARY" {% if row.level == 'SUMMARY' %}selected{% endif %}>SUMMARY</option>
+                <option value="FULL" {% if row.level == 'FULL' %}selected{% endif %}>FULL</option>
+              </select>
+              <button type="submit" class="btn btn-xs btn-cadence">Save</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

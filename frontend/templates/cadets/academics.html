@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "components/chart_card.html" import render_chart_card %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Academic Performance — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  {% if roster_selector %}
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Cadet Academics</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Select a cadet to inspect semester CGPA trends and standing.</p>
+    </div>
+  </div>
+  <div class="cadence-card p-4 overflow-x-auto">
+    <table class="table table-sm table-zebra">
+      <thead><tr><th>Cadet No</th><th>Name</th><th>Squad</th><th class="text-right">Action</th></tr></thead>
+      <tbody>
+        {% for row in roster_selector %}
+        <tr>
+          <td class="font-mono text-xs">{{ row.cadet_no }}</td>
+          <td class="font-medium">{{ row.full_name }}</td>
+          <td class="text-sm">{{ row.squad }}</td>
+          <td class="text-right"><a href="/cadets/{{ row.id }}/academics" class="btn btn-xs btn-cadence">View Academics</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif cadet %}
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <a href="/cadets/{{ cadet.id }}" class="link text-xs text-[var(--cadence-muted)]">&larr; {{ cadet.full_name }}</a>
+      <h1 class="text-2xl font-bold mt-1">Academic Performance &amp; CGPA Trend</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">{{ cadet.cadet_no }} &middot; {{ cadet.rank }}</p>
+    </div>
+    {% if can_edit %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('acad_modal').showModal()">Add / Update Term</button>
+    {% endif %}
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2">
+      {{ render_chart_card(chart_id="cadet-cgpa-trend", title="CGPA Progression", subtitle="Semester GPA from database records", chart_config=chart_config) }}
+    </div>
+    <section class="cadence-card p-5 space-y-2">
+      <h2 class="text-base font-bold">Latest Standing</h2>
+      {% if latest %}
+      <div class="text-3xl font-bold">{{ latest.cgpa }}</div>
+      <span class="badge badge-sm {{ 'badge-success' if latest.standing == 'GOOD' else ('badge-warning' if latest.standing == 'WATCH' else 'badge-error') }}">{{ latest.standing }}</span>
+      <p class="text-xs text-[var(--cadence-muted)] mt-2">{{ latest.semester }} ({{ latest.academic_year }}) &middot; Backlogs: {{ latest.backlogs }} &middot; Attendance: {{ latest.attendance_pct }}%</p>
+      {% else %}
+        {{ render_empty("No academic records", "Semester records added by ANO/CO will appear here.") }}
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Semester Records</h2>
+    {% if records %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm table-zebra">
+        <thead><tr><th>Semester</th><th>Year</th><th>CGPA</th><th>Attendance %</th><th>Backlogs</th><th>Standing</th><th>Remarks</th></tr></thead>
+        <tbody>
+          {% for r in records %}
+          <tr>
+            <td class="font-medium">{{ r.semester }}</td>
+            <td>{{ r.academic_year }}</td>
+            <td class="font-mono font-bold">{{ r.cgpa }}</td>
+            <td>{{ r.attendance_pct }}%</td>
+            <td>{{ r.backlogs }}</td>
+            <td><span class="badge badge-xs badge-outline">{{ r.standing }}</span></td>
+            <td class="text-xs text-[var(--cadence-muted)]">{{ r.remarks or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No semester records", "No academic terms recorded yet.") }}
+    {% endif %}
+  </section>
+
+  {% if can_edit %}
+  <dialog id="acad_modal" class="modal">
+    <div class="modal-box">
+      <h3 class="font-bold text-lg mb-3">Record Semester Academics</h3>
+      <form hx-post="/api/academics" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="cadet_id" value="{{ cadet.id }}" />
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" name="semester" placeholder="Semester (e.g. Sem 4)" class="input input-bordered input-sm" required />
+          <input type="text" name="academic_year" placeholder="Academic Year (2025-26)" class="input input-bordered input-sm" required />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <input type="number" step="0.01" min="0" max="10" name="cgpa" placeholder="CGPA" class="input input-bordered input-sm" required />
+          <input type="number" step="0.1" min="0" max="100" name="attendance_pct" value="85" class="input input-bordered input-sm" required />
+          <input type="number" min="0" max="20" name="backlogs" value="0" class="input input-bordered input-sm" required />
+        </div>
+        <input type="text" name="remarks" placeholder="Faculty / ANO remarks" class="input input-bordered input-sm w-full" />
+        <div class="modal-action">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('acad_modal').close()">Cancel</button>
+          <button type="submit" class="btn btn-cadence btn-sm">Save Record</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+  {% endif %}
+  {% else %}
+    {{ render_empty("No cadet selected", "Select a cadet from the directory to view academics.") }}
+  {% endif %}
+</div>
+{% endblock %}

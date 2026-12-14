@@ -26,14 +26,21 @@ from core.security import InvalidTokenError, TokenExpiredError
 from database.session import init_engine
 from frontend_routes import _get_optional_user, _render_page
 from frontend_routes import router as frontend_router
+from modules.academics_exams.router import router as academics_exams_router
 from modules.attendance.router import router as attendance_router
 from modules.auth.router import router as auth_router
+from modules.camps_training.router import router as camps_training_router
 from modules.contract_api.router import router as contract_api_router
+from modules.events_service.router import router as events_service_router
 from modules.leave.router import router as leave_router
 from modules.notices.router import router as notices_router
 from modules.org.router import router as org_router
+from modules.parent.router import router as parent_router
+from modules.recognition.router import router as recognition_router
 from modules.reports.router import router as reports_router
+from modules.stores.router import router as stores_router
 from modules.tasks.router import router as tasks_router
+from modules.welfare.router import router as welfare_router
 from realtime.websocket import router as ws_router
 
 
@@ -211,6 +218,13 @@ def health_check():
 app.include_router(auth_router)
 app.include_router(org_router)
 app.include_router(contract_api_router)
+app.include_router(camps_training_router)
+app.include_router(academics_exams_router)
+app.include_router(recognition_router)
+app.include_router(events_service_router)
+app.include_router(stores_router)
+app.include_router(welfare_router)
+app.include_router(parent_router)
 app.include_router(frontend_router)
 app.include_router(attendance_router)
 app.include_router(leave_router)

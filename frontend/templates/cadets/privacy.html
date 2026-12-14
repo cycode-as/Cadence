@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}My Privacy &amp; Guardian Sharing — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Privacy &amp; Guardian Sharing Controls</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Control what linked parents/guardians can view across your CADENCE profile.</p>
+  </div>
+
+  <div class="cadence-card p-5 overflow-x-auto">
+    <h2 class="text-base font-bold mb-3">Section Visibility</h2>
+    <table class="table table-sm">
+      <thead><tr><th>Section</th><th>Current Sharing</th><th>Officer Ceiling</th><th>Update</th></tr></thead>
+      <tbody>
+        {% for row in matrix.sections %}
+        <tr>
+          <td class="font-medium">{{ row.section }}</td>
+          <td><span class="badge badge-xs badge-khaki">{{ row.effective_level }}</span></td>
+          <td><span class="badge badge-xs badge-outline">{{ row.ceiling }}</span></td>
+          <td>
+            <form hx-post="/api/visibility/{{ matrix.cadet_id }}" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="flex items-center gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <input type="hidden" name="section" value="{{ row.section }}" />
+              <select name="level" class="select select-bordered select-xs">
+                <option value="HIDDEN" {% if row.level == 'HIDDEN' %}selected{% endif %}>HIDDEN</option>
+                <option value="SUMMARY" {% if row.level == 'SUMMARY' %}selected{% endif %}>SUMMARY</option>
+                <option value="FULL" {% if row.level == 'FULL' %}selected{% endif %}>FULL</option>
+              </select>
+              <button type="submit" class="btn btn-xs btn-cadence">Save</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Linked Guardians</h2>
+    {% if matrix.guardians %}
+    <ul class="space-y-2 text-sm">
+      {% for g in matrix.guardians %}
+      <li class="flex justify-between items-center p-2 border border-[var(--cadence-border)] rounded">
+        <span>{{ g.parent_name }} ({{ g.relationship_label }}) &middot; {{ g.parent_email }}</span>
+        <span class="badge badge-xs {{ 'badge-success' if g.verified else 'badge-warning' }}">{{ 'Verified' if g.verified else 'Unverified' }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-xs text-[var(--cadence-muted)]">No guardians are linked to your profile.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

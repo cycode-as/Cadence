@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Stores &amp; Inventory — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Quartermaster Stores &amp; Kit Inventory</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Uniform stock availability, low-stock alerts ({{ low_stock_count }} low), and kit issue/return logs.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="/stores?low_stock={{ 'false' if low_stock_only else 'true' }}" class="btn btn-sm {{ 'btn-warning' if low_stock_only else 'btn-outline' }}">
+        {{ 'Show All Stock' if low_stock_only else 'Low Stock Filter (' ~ low_stock_count ~ ')' }}
+      </a>
+      {% if can_manage %}
+      <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('item_modal').showModal()">Add Stock Item</button>
+      {% if all_items and cadets %}
+      <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('issue_modal').showModal()">Issue Kit</button>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  <section class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Stock Directory</h2>
+    {% if items %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Item</th><th>Category</th><th>Size</th><th>Available / Total</th><th>Alert</th>{% if can_manage %}<th>Restock</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for it in items %}
+          <tr>
+            <td class="font-medium">{{ it.item_name }}</td>
+            <td><span class="badge badge-xs badge-khaki">{{ it.category }}</span></td>
+            <td>{{ it.size or '—' }}</td>
+            <td class="font-mono">{{ it.available_qty }} / {{ it.total_qty }}</td>
+            <td>
+              {% if it.is_low_stock %}
+              <span class="badge badge-xs badge-error">Low (&le; {{ it.low_stock_threshold }})</span>
+              {% else %}
+              <span class="badge badge-xs badge-success">Healthy</span>
+              {% endif %}
+            </td>
+            {% if can_manage %}
+            <td>
+              <form hx-post="/api/stores/items/{{ it.id }}/restock" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="flex items-center gap-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+                <input type="number" name="delta_qty" value="5" min="1" class="input input-bordered input-xs w-16" required />
+                <button type="submit" class="btn btn-xs btn-outline">+Add</button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No inventory items", "Quartermaster uniforms and equipment stock items will appear here.") }}
+    {% endif %}
+  </section>
+
+  <section class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Kit Issue &amp; Return Ledger</h2>
+    {% if issues %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Cadet</th><th>Item</th><th>Qty</th><th>Issued</th><th>Returned</th><th>Status</th>{% if can_manage %}<th>Action</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for iss in issues %}
+          <tr>
+            <td><div class="font-medium">{{ iss.cadet_name }}</div><div class="text-xs text-[var(--cadence-muted)]">{{ iss.cadet_no }}</div></td>
+            <td>{{ iss.item_name }}{% if iss.item_size %} ({{ iss.item_size }}){% endif %}</td>
+            <td class="font-mono">{{ iss.quantity }}</td>
+            <td class="text-xs">{{ iss.issued_date }}</td>
+            <td class="text-xs">{{ iss.returned_date or '—' }}</td>
+            <td><span class="badge badge-xs {{ 'badge-success' if iss.status == 'RETURNED' else ('badge-error' if iss.status == 'LOST' else 'badge-warning') }}">{{ iss.status }}</span></td>
+            {% if can_manage %}
+            <td>
+              {% if iss.status == 'ISSUED' %}
+              <button type="button" class="btn btn-xs btn-outline"
+                      hx-post="/api/stores/issues/{{ iss.id }}/return"
+                      hx-vals='{"status": "RETURNED"}'
+                      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Mark Returned</button>
+              {% else %}
+              <span class="text-xs text-[var(--cadence-muted)]">Closed</span>
+              {% endif %}
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No kit issues", "Issued uniforms and stores items appear here.") }}
+    {% endif %}
+  </section>
+</div>
+
+{% if can_manage %}
+<dialog id="item_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Add Stock Item</h3>
+    <form hx-post="/api/stores/items" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="text" name="item_name" placeholder="Item name (e.g. Khaki Uniform Set)" class="input input-bordered input-sm w-full" required />
+      <div class="grid grid-cols-2 gap-2">
+        <select name="category" class="select select-bordered select-sm w-full">
+          <option value="UNIFORM">Uniform</option>
+          <option value="FOOTWEAR">Footwear / DMS</option>
+          <option value="EQUIPMENT">Equipment</option>
+          <option value="STATIONERY">Stationery</option>
+          <option value="OTHER">Other</option>
+        </select>
+        <input type="text" name="size" placeholder="Size (optional)" class="input input-bordered input-sm w-full" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" name="total_qty" value="20" min="0" placeholder="Initial Qty" class="input input-bordered input-sm w-full" required />
+        <input type="number" name="low_stock_threshold" value="5" min="0" placeholder="Low Stock Alert" class="input input-bordered input-sm w-full" required />
+      </div>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('item_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Add Item</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+{% if all_items and cadets %}
+<dialog id="issue_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Issue Kit to Cadet</h3>
+    <form hx-post="/api/stores/issues" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="item_id" class="select select-bordered select-sm w-full" required>
+        {% for it in all_items %}
+        <option value="{{ it.id }}">{{ it.item_name }} ({{ it.available_qty }} avail)</option>
+        {% endfor %}
+      </select>
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      <input type="number" name="quantity" value="1" min="1" class="input input-bordered input-sm w-full" required />
+      <input type="text" name="remarks" placeholder="Remarks (optional)" class="input input-bordered input-sm w-full" />
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('issue_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Issue Stock</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endif %}
+{% endblock %}

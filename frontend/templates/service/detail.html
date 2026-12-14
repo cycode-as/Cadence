@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}{{ activity.title }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="text-xs text-[var(--cadence-muted)] mb-1"><a href="/service" class="link link-hover">Community Service</a> / Detail</div>
+      <h1 class="text-2xl font-bold">{{ activity.title }}</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">{{ activity.activity_type }} &middot; {{ activity.activity_date }} &middot; {{ activity.location }}</p>
+    </div>
+    {% if can_self_log or is_officer %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('log_hours_modal').showModal()">Log Service Hours</button>
+    {% endif %}
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="cadence-card p-5"><div class="text-xs text-[var(--cadence-muted)]">Participants</div><div class="text-2xl font-bold">{{ activity.participant_count }}</div></div>
+    <div class="cadence-card p-5"><div class="text-xs text-[var(--cadence-muted)]">Verified Hours</div><div class="text-2xl font-bold text-success">{{ activity.verified_hours }}</div></div>
+    <div class="cadence-card p-5"><div class="text-xs text-[var(--cadence-muted)]">Total Logged Hours</div><div class="text-2xl font-bold">{{ activity.logged_hours }}</div></div>
+  </div>
+
+  <section class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Participation Log</h2>
+    {% if activity.participations %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Cadet</th><th>Hours</th><th>Remarks</th><th>Verification</th>{% if can_verify %}<th>Action</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for p in activity.participations %}
+          <tr>
+            <td><div class="font-medium">{{ p.cadet_name }}</div><div class="text-xs text-[var(--cadence-muted)]">{{ p.cadet_no }}</div></td>
+            <td class="font-mono">{{ p.hours }}</td>
+            <td class="text-xs">{{ p.remarks or '—' }}</td>
+            <td><span class="badge badge-xs {{ 'badge-success' if p.verified else 'badge-warning' }}">{{ 'Verified' if p.verified else 'Pending' }}</span></td>
+            {% if can_verify %}
+            <td>
+              {% if not p.verified %}
+              <button type="button" class="btn btn-xs btn-success"
+                      hx-post="/api/service/participations/{{ p.id }}/verify"
+                      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Verify</button>
+              {% else %}
+              <span class="text-xs text-[var(--cadence-muted)]">Confirmed</span>
+              {% endif %}
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No hours logged yet", "Service hour logs appear here for verification.") }}
+    {% endif %}
+  </section>
+</div>
+
+{% if can_self_log or is_officer %}
+<dialog id="log_hours_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Log Service Hours</h3>
+    <form hx-post="/api/service/{{ activity.id }}/log" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      {% if is_officer and cadets %}
+      <select name="cadet_id" class="select select-bordered select-sm w-full">
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <input type="number" step="0.5" min="0.5" max="24" name="hours" value="{{ activity.default_hours }}" class="input input-bordered input-sm w-full" required />
+      <input type="text" name="remarks" placeholder="Work summary (optional)" class="input input-bordered input-sm w-full" />
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('log_hours_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Submit Hours</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

@@ -9,7 +9,14 @@ from sqlalchemy import Boolean, Date, ForeignKey, Index, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from database.models.enums import Rank, Role, ScopeType, rank_enum, role_enum, scope_type_enum
+from database.models.enums import (
+    Rank,
+    Role,
+    ScopeType,
+    rank_enum,
+    role_enum,
+    scope_type_enum,
+)
 
 if TYPE_CHECKING:
     from database.models.auth import OtpCode, RefreshToken
@@ -111,6 +118,7 @@ class CadetProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     rank: Mapped[Rank] = mapped_column(rank_enum, nullable=False, default=Rank.CADET, index=True)
     division: Mapped[str | None] = mapped_column(String(16), nullable=True)
     enrollment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
     guardian_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     guardian_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
 

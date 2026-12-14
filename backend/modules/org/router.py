@@ -325,13 +325,41 @@ def enroll_cadet(
 
 
 @router.patch("/cadets/{id}/rank")
-def change_cadet_rank(
+async def change_cadet_rank(
     id: str,
-    payload: RankUpdateRequest,
+    request: Request,
     current_user: User = Depends(require_roles(Role.ANO, Role.CO)),
     db: Session = Depends(get_db),
 ):
-    return update_cadet_rank(db, current_user, id, payload)
+    is_htmx = request.headers.get("hx-request", "").lower() == "true"
+    ct = request.headers.get("content-type", "").lower()
+    try:
+        if "application/json" in ct or (
+            "application/x-www-form-urlencoded" not in ct and "multipart/form-data" not in ct
+        ):
+            payload = RankUpdateRequest.model_validate(await request.json())
+        else:
+            form = await request.form()
+            raw_rank = str(form.get("rank") or "").strip().upper()
+            raw_reason = str(form.get("reason") or "").strip()
+            if not raw_reason:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Reason is required when changing rank.",
+                )
+            payload = RankUpdateRequest(rank=raw_rank, reason=raw_reason)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.errors(),
+        ) from exc
+
+    updated = update_cadet_rank(db, current_user, id, payload)
+    if is_htmx:
+        resp = Response(status_code=200)
+        resp.headers["HX-Redirect"] = f"/cadets/{updated['id']}/rank"
+        return resp
+    return updated
 
 
 @router.patch("/cadets/{id}/role")

@@ -48,21 +48,23 @@ class ConnectionManager:
         await websocket.accept()
 
         rooms_to_join = [f"user_{user.id}"]
-        if user.unit_id:
-            rooms_to_join.append(f"unit_{user.unit_id}")
-            rooms_to_join.append(f"battalion_{user.unit_id}")
-        if user.contingent_id:
-            rooms_to_join.append(f"contingent_{user.contingent_id}")
-        cadet_prof = getattr(user, "cadet_profile", None)
-        company_id = getattr(cadet_prof, "company_id", None)
-        squad_id = getattr(cadet_prof, "squad_id", getattr(user, "squad_id", None))
-        ra_comp, ra_squad = _get_assigned_scope_ids(user)
-        company_id = ra_comp or company_id
-        squad_id = ra_squad or squad_id
-        if company_id:
-            rooms_to_join.append(f"company_{company_id}")
-        if squad_id:
-            rooms_to_join.append(f"squad_{squad_id}")
+        role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+        if role_val != "PARENT":
+            if user.unit_id:
+                rooms_to_join.append(f"unit_{user.unit_id}")
+                rooms_to_join.append(f"battalion_{user.unit_id}")
+            if user.contingent_id:
+                rooms_to_join.append(f"contingent_{user.contingent_id}")
+            cadet_prof = getattr(user, "cadet_profile", None)
+            company_id = getattr(cadet_prof, "company_id", None)
+            squad_id = getattr(cadet_prof, "squad_id", getattr(user, "squad_id", None))
+            ra_comp, ra_squad = _get_assigned_scope_ids(user)
+            company_id = ra_comp or company_id
+            squad_id = ra_squad or squad_id
+            if company_id:
+                rooms_to_join.append(f"company_{company_id}")
+            if squad_id:
+                rooms_to_join.append(f"squad_{squad_id}")
 
         for room in rooms_to_join:
             self.rooms[room].add(websocket)

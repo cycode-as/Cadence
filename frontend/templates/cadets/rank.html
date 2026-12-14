@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Rank Management - {{ cadet.full_name }} — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="flex items-center gap-2 text-sm text-[var(--cadence-muted)] mb-1">
+        <a href="/cadets/{{ cadet.id }}" class="link link-hover">{{ cadet.full_name }}</a>
+        <span>/</span>
+        <span>Rank Management</span>
+      </div>
+      <h1 class="text-2xl font-bold">Rank History &amp; Management</h1>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {% if "PROMOTE" in allowed_actions and allowed_promotions %}
+      <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('promote_modal').showModal()">
+        Promote Cadet
+      </button>
+      {% endif %}
+      {% if "DEMOTE" in allowed_actions and allowed_demotions %}
+      <button type="button" class="btn btn-sm btn-error btn-outline" onclick="document.getElementById('demote_modal').showModal()">
+        Demote Cadet
+      </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="cadence-card p-5">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Current Rank</div>
+      <span class="badge badge-lg badge-khaki font-bold px-4 py-3">{{ cadet.rank }}</span>
+      <div class="text-xs text-[var(--cadence-muted)] mt-2">{{ cadet.cadet_no }} &middot; {{ cadet.squad or '—' }}</div>
+    </div>
+    <div class="cadence-card p-5">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Time in Record / Rank</div>
+      <div class="text-xl font-bold">{{ rank_tenure_label }}</div>
+      <div class="text-xs text-[var(--cadence-muted)] mt-1">{{ rank_history | length }} logged transition(s)</div>
+    </div>
+    <div class="cadence-card p-5">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)] mb-1">Standing Milestones</div>
+      <div class="text-xl font-bold">{{ readiness.met_count }} / {{ readiness.total_count }} met</div>
+      <div class="text-xs text-[var(--cadence-muted)] mt-1">Derived from attendance &amp; task logs</div>
+    </div>
+  </div>
+
+  <section class="cadence-card p-5" aria-labelledby="readiness-heading">
+    <h2 id="readiness-heading" class="text-base font-bold mb-3">Database Readiness Summary</h2>
+    <progress class="progress progress-success w-full mb-3" value="{{ readiness.met_count }}" max="{{ readiness.total_count }}"></progress>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {% for rule in readiness.rules %}
+      <div class="flex items-start justify-between gap-2 p-2.5 rounded border border-[var(--cadence-border)]">
+        <div>
+          <div class="text-sm font-medium">{{ rule.description }}</div>
+          <div class="text-xs text-[var(--cadence-muted)]">{{ rule.current_value }}</div>
+        </div>
+        <span class="badge badge-xs {{ 'badge-success' if rule.met else 'badge-ghost' }}">
+          {{ 'Met' if rule.met else 'Pending' }}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="cadence-card p-5" aria-labelledby="rank-history-heading">
+    <h2 id="rank-history-heading" class="text-base font-bold mb-4">Immutable Rank History</h2>
+    {% if rank_history %}
+    <div class="space-y-4">
+      {% for event in rank_history %}
+      <div class="flex items-start gap-3 pb-3 {% if not loop.last %}border-b border-[var(--cadence-border)]{% endif %}">
+        <span class="badge badge-sm {{ 'badge-success' if event.action == 'PROMOTED' else ('badge-error' if event.action == 'DEMOTED' else 'badge-info') }} mt-0.5">
+          {{ event.action }}
+        </span>
+        <div class="flex-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            {% if event.from_rank %}
+            <span class="badge badge-sm badge-outline">{{ event.from_rank }}</span>
+            <span>&rarr;</span>
+            {% endif %}
+            <span class="badge badge-sm badge-khaki">{{ event.to_rank }}</span>
+            <span class="text-xs text-[var(--cadence-muted)]">{{ event.date | format_ist }}</span>
+          </div>
+          <p class="text-sm mt-1">{{ event.reason }}</p>
+          <p class="text-xs text-[var(--cadence-muted)]">Updated by {{ event.by_officer }}</p>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+      {{ render_empty("No rank changes yet", "Rank updates executed by ANO or CO will appear in this audit timeline.") }}
+    {% endif %}
+  </section>
+</div>
+
+{% if "PROMOTE" in allowed_actions and allowed_promotions %}
+<dialog id="promote_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-4">Promote {{ cadet.full_name }}</h3>
+    <form
+      hx-patch="/api/cadets/{{ cadet.id }}/rank"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+      class="space-y-4"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div class="form-control">
+        <label class="label"><span class="label-text">New Rank</span></label>
+        <select name="rank" class="select select-bordered" required>
+          {% for r in allowed_promotions %}
+          <option value="{{ r }}">{{ r }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-control">
+        <label class="label"><span class="label-text">Reason (Required)</span></label>
+        <textarea name="reason" class="textarea textarea-bordered" rows="3" required placeholder="Explain merit or appointment basis for promotion..."></textarea>
+      </div>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" onclick="document.getElementById('promote_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence">Confirm Promotion</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+
+{% if "DEMOTE" in allowed_actions and allowed_demotions %}
+<dialog id="demote_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3 text-rose-600">Demote {{ cadet.full_name }}</h3>
+    <div class="alert alert-warning text-sm mb-4">
+      <span>Rank demotion is recorded permanently in RankHistory and AuditLog.</span>
+    </div>
+    <form
+      hx-patch="/api/cadets/{{ cadet.id }}/rank"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+      class="space-y-4"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div class="form-control">
+        <label class="label"><span class="label-text">New Rank</span></label>
+        <select name="rank" class="select select-bordered" required>
+          {% for r in allowed_demotions %}
+          <option value="{{ r }}">{{ r }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-control">
+        <label class="label"><span class="label-text font-semibold">Detailed Reason (Mandatory)</span></label>
+        <textarea name="reason" class="textarea textarea-bordered" rows="3" required placeholder="Provide mandatory justification for demotion..."></textarea>
+      </div>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" onclick="document.getElementById('demote_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-error">Confirm Demotion</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

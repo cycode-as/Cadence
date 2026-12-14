@@ -1,3 +1,34 @@
+{% if not user or user.role == 'GUEST' %}
+<header class="cadence-navbar sticky top-0 z-30 px-4 py-2.5 shadow-sm">
+  <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+    <a href="/" class="flex items-center gap-2.5 min-w-0">
+      <span class="w-8 h-8 rounded-md bg-[#4A5D23] border border-[#C3B091] flex items-center justify-center font-bold text-xs tracking-wider text-white shrink-0">
+        NCC
+      </span>
+      <div class="leading-tight truncate">
+        <span class="font-bold tracking-wide text-base block">CADENCE</span>
+        <span class="text-[11px] text-slate-300 hidden sm:block">NCC Unit Portal</span>
+      </div>
+    </a>
+
+    <nav class="flex items-center gap-1.5 sm:gap-2" aria-label="Guest navigation">
+      <a href="/" class="btn btn-ghost btn-xs sm:btn-sm text-slate-100 hover:bg-white/10">Home</a>
+      <a href="/exam-resources" class="btn btn-ghost btn-xs sm:btn-sm text-slate-100 hover:bg-white/10">Exam Resources</a>
+      <button
+        type="button"
+        onclick="toggleCadenceTheme()"
+        class="btn btn-ghost btn-xs sm:btn-sm text-slate-100 border border-white/20 hover:bg-white/10"
+        aria-label="Toggle dark or light theme"
+      >
+        <span id="theme-toggle-label">Dark</span>
+      </button>
+      <a href="/login" class="btn btn-xs sm:btn-sm bg-[#4A5D23] hover:bg-[#38471A] border-[#C3B091] text-white">
+        Sign In
+      </a>
+    </nav>
+  </div>
+</header>
+{% else %}
 <header class="cadence-navbar sticky top-0 z-30 px-4 py-2.5 shadow-sm">
   <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">
@@ -94,3 +125,4 @@
     </div>
   </div>
 </header>
+{% endif %}

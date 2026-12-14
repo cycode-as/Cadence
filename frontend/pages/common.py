@@ -17,13 +17,14 @@ TEMPLATES_DIR = FRONTEND_DIR / "templates"
 STATIC_DIR = FRONTEND_DIR / "static"
 FIXTURES_DIR = FRONTEND_DIR / "fixtures" / "mock_context"
 
-VALID_ROLES = {"CADET", "CADET_LEADER", "JUO", "ANO", "CO", "GUEST"}
+VALID_ROLES = {"CADET", "CADET_LEADER", "JUO", "ANO", "CO", "PARENT", "GUEST"}
 ROLE_DASHBOARD_MAP = {
     "CADET": "/dashboard/cadet",
     "CADET_LEADER": "/dashboard/leader",
     "JUO": "/dashboard/juo",
     "ANO": "/dashboard/ano",
     "CO": "/dashboard/co",
+    "PARENT": "/parent",
     "GUEST": "/",
 }
 IST_ZONE = ZoneInfo("Asia/Kolkata")
@@ -37,7 +38,7 @@ def format_ist(value: str | None, fmt: str = "%d %b %Y, %I:%M %p IST") -> str:
         normalized = value.replace("Z", "+00:00")
         dt = datetime.fromisoformat(normalized)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=timezone.utc)  # noqa: UP017
         ist_dt = dt.astimezone(IST_ZONE)
         return ist_dt.strftime(fmt)
     except (ValueError, TypeError):

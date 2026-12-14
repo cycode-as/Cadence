@@ -15,6 +15,7 @@ class Role(str, Enum):
     JUO = "JUO"
     ANO = "ANO"
     CO = "CO"
+    PARENT = "PARENT"
 
 
 class Rank(str, Enum):

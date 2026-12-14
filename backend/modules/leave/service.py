@@ -148,10 +148,10 @@ def create_leave_request(
 ) -> LeaveResponse:
     """Submit a new leave request (Cadet or authorized senior cadet with CadetProfile)."""
     role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    if role_val in {"CO", "ANO"}:
+    if role_val in {"CO", "ANO", "PARENT"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Commanding Officers and ANOs cannot submit cadet leave applications",
+            detail="Commanding Officers, ANOs, and Parents cannot submit cadet leave applications",
         )
 
     from_d = data.from_date or data.start_date

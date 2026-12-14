@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ cadet.full_name }} — Parent View — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="text-xs text-[var(--cadence-muted)] mb-1"><a href="/parent" class="link link-hover">Parent Portal</a> / Cadet Summary</div>
+      <h1 class="text-2xl font-bold">{{ cadet.full_name }}</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">{{ cadet.cadet_no }} &middot; Relationship: {{ cadet.relationship_label }}{% if cadet.is_adult %} &middot; Adult (18+ Autonomy){% endif %}</p>
+    </div>
+    <a href="/parent/child/{{ cadet.id }}/sharing" class="btn btn-sm btn-outline">Visibility Matrix</a>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    {% for sec_name, sec in sections.items() %}
+    <section class="cadence-card p-5 space-y-2">
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold">{{ sec_name.replace('_', ' ').title() }}</h2>
+        <span class="badge badge-xs {{ 'badge-ghost' if sec.level == 'HIDDEN' else ('badge-info' if sec.level == 'SUMMARY' else 'badge-success') }}">{{ sec.level }}</span>
+      </div>
+      {% if sec.level == 'HIDDEN' %}
+      <p class="text-xs text-[var(--cadence-muted)] italic">Restricted — this section is currently hidden by privacy configuration.</p>
+      {% else %}
+      <p class="text-sm font-medium">{{ sec.summary }}</p>
+      {% if sec.level == 'FULL' and sec.records %}
+      <ul class="text-xs space-y-1 pt-2 border-t border-[var(--cadence-border)]">
+        {% for item in sec.records[:6] %}
+        <li class="flex justify-between gap-2 text-[var(--cadence-muted)]">
+          {% if sec_name == 'ATTENDANCE' %}
+          <span>{{ item.date }}</span><span class="badge badge-xs badge-outline">{{ item.status }}</span>
+          {% elif sec_name == 'LEAVE' %}
+          <span>{{ item.from_date }} to {{ item.to_date }}</span><span>{{ item.status }}</span>
+          {% elif sec_name == 'ACADEMICS' %}
+          <span>{{ item.semester }}</span><span class="font-mono">CGPA {{ item.cgpa }}</span>
+          {% elif sec_name == 'TRAINING' %}
+          <span>{{ item.title }}</span><span>{{ 'Attended' if item.attended else 'Absent' }}</span>
+          {% elif sec_name == 'CAMPS' %}
+          <span>{{ item.camp }}</span><span>{{ item.status }}</span>
+          {% elif sec_name == 'ACHIEVEMENTS' %}
+          <span>{{ item.title }} ({{ item.level }})</span><span>{{ item.date }}</span>
+          {% elif sec_name == 'RANK' %}
+          <span>{{ item.from_rank }} &rarr; {{ item.to_rank }}</span><span>{{ item.reason }}</span>
+          {% elif sec_name == 'DISCIPLINE' %}
+          <span>{{ item.type }} ({{ item.date }})</span><span>{{ 'Resolved' if item.resolved else 'Active' }}</span>
+          {% elif sec_name == 'WELFARE' %}
+          <span>{{ item.kind }}</span><span>{{ item.status }}</span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

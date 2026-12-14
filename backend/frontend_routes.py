@@ -2,31 +2,42 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+import html
+from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import urlencode
 
 from database.models import (
+    AcademicRecord,
+    Achievement,
     ApprovalStep,
     AttendanceRecord,
     AttendanceSheet,
     AttendanceStatus,
     CadetProfile,
+    CampApplication,
+    Certificate,
     Company,
     Contingent,
+    DisciplineRecord,
+    ExamResult,
     LeaveRequest,
     LeaveStatus,
     Notice,
     NoticeReceipt,
     Parade,
+    PromotionProposal,
     Rank,
     Role,
     RoleAssignment,
     ScopeType,
     SheetStatus,
     Squad,
+    Task,
+    TrainingParticipation,
     Unit,
     User,
+    WelfareRequest,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -47,7 +58,11 @@ from modules.contract_api.router import (
 from modules.leave.service import get_leave_request, list_leave_requests
 from modules.notices.service import get_notice, list_notices
 from modules.org.service import (
+    CADET_RANK_ORDER,
+    _cadet_dict,
+    _resolve_cadet_profile,
     get_bell_counts,
+    get_cadet_rank_history,
     list_audit_logs,
     list_cadets,
     list_exam_resources,
@@ -58,9 +73,11 @@ from modules.tasks.schemas import TaskPriority, TaskStatus
 from modules.tasks.service import get_task, list_tasks
 from policy.permissions import (
     AuthorizationError,
+    enforce_scope,
     require_ano_contingent,
     require_juo_company,
     require_leader_squad,
+    resolve_company_scope,
 )
 from realtime.websocket import authorize_presence_target, manager
 
@@ -127,6 +144,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
     if role == "CADET":
         return [
             {"label": "My Dashboard", "href": "/dashboard/cadet", "active_prefix": "/dashboard"},
+            {"label": "My Profile", "href": "/me", "active_prefix": "/me"},
             {
                 "label": "Attendance History",
                 "href": "/attendance/history",
@@ -135,6 +153,18 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
             {"label": "Apply Leave", "href": "/leave/apply", "active_prefix": "/leave/apply"},
             {"label": "My Leave Requests", "href": "/leave", "active_prefix": "/leave"},
             {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
+            {"label": "Camps", "href": "/camps", "active_prefix": "/camps"},
+            {"label": "Training", "href": "/training", "active_prefix": "/training"},
+            {"label": "Academics", "href": "/academics", "active_prefix": "/academics"},
+            {"label": "Exams", "href": "/exams", "active_prefix": "/exams"},
+            {"label": "Certificates", "href": "/certificates", "active_prefix": "/certificates"},
+            {"label": "Achievements", "href": "/achievements", "active_prefix": "/achievements"},
+            {"label": "Events", "href": "/events", "active_prefix": "/events"},
+            {"label": "Service", "href": "/service", "active_prefix": "/service"},
+            {"label": "Stores", "href": "/stores", "active_prefix": "/stores"},
+            {"label": "Welfare", "href": "/welfare", "active_prefix": "/welfare"},
+            {"label": "Discipline", "href": "/discipline", "active_prefix": "/discipline"},
+            {"label": "Privacy", "href": "/me/privacy", "active_prefix": "/me/privacy"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {
                 "label": "Exam Resources",
@@ -149,6 +179,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "href": "/dashboard/leader",
                 "active_prefix": "/dashboard",
             },
+            {"label": "Cadets", "href": "/cadets", "active_prefix": "/cadets"},
             {
                 "label": "Mark Attendance",
                 "href": "/attendance/review",
@@ -157,6 +188,16 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
             },
             {"label": "Leave Queue", "href": "/leave", "active_prefix": "/leave"},
             {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
+            {"label": "Camps", "href": "/camps", "active_prefix": "/camps"},
+            {"label": "Training", "href": "/training", "active_prefix": "/training"},
+            {"label": "Academics", "href": "/academics", "active_prefix": "/academics"},
+            {"label": "Exams", "href": "/exams", "active_prefix": "/exams"},
+            {"label": "Achievements", "href": "/achievements", "active_prefix": "/achievements"},
+            {"label": "Promotions", "href": "/promotions", "active_prefix": "/promotions"},
+            {"label": "Events", "href": "/events", "active_prefix": "/events"},
+            {"label": "Service", "href": "/service", "active_prefix": "/service"},
+            {"label": "Stores", "href": "/stores", "active_prefix": "/stores"},
+            {"label": "Welfare", "href": "/welfare", "active_prefix": "/welfare"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {
                 "label": "Exam Resources",
@@ -167,6 +208,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
     if role == "JUO":
         return [
             {"label": "JUO Dashboard", "href": "/dashboard/juo", "active_prefix": "/dashboard"},
+            {"label": "Cadets", "href": "/cadets", "active_prefix": "/cadets"},
             {
                 "label": "Attendance Review",
                 "href": "/attendance/review",
@@ -175,6 +217,16 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
             },
             {"label": "Leave Queue", "href": "/leave", "active_prefix": "/leave"},
             {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
+            {"label": "Camps", "href": "/camps", "active_prefix": "/camps"},
+            {"label": "Training", "href": "/training", "active_prefix": "/training"},
+            {"label": "Academics", "href": "/academics", "active_prefix": "/academics"},
+            {"label": "Exams", "href": "/exams", "active_prefix": "/exams"},
+            {"label": "Achievements", "href": "/achievements", "active_prefix": "/achievements"},
+            {"label": "Promotions", "href": "/promotions", "active_prefix": "/promotions"},
+            {"label": "Events", "href": "/events", "active_prefix": "/events"},
+            {"label": "Service", "href": "/service", "active_prefix": "/service"},
+            {"label": "Stores", "href": "/stores", "active_prefix": "/stores"},
+            {"label": "Welfare", "href": "/welfare", "active_prefix": "/welfare"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {"label": "Publish Notice", "href": "/notices/new", "active_prefix": "/notices/new"},
             {"label": "Reports", "href": "/reports", "active_prefix": "/reports"},
@@ -187,6 +239,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
     if role == "ANO":
         return [
             {"label": "ANO Dashboard", "href": "/dashboard/ano", "active_prefix": "/dashboard"},
+            {"label": "Cadets", "href": "/cadets", "active_prefix": "/cadets"},
             {
                 "label": "Attendance Approvals",
                 "href": "/attendance/review",
@@ -195,6 +248,19 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
             },
             {"label": "Leave Approvals", "href": "/leave", "active_prefix": "/leave"},
             {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
+            {"label": "Camps", "href": "/camps", "active_prefix": "/camps"},
+            {"label": "Training", "href": "/training", "active_prefix": "/training"},
+            {"label": "Academics", "href": "/academics", "active_prefix": "/academics"},
+            {"label": "Exams", "href": "/exams", "active_prefix": "/exams"},
+            {"label": "Certificates", "href": "/certificates", "active_prefix": "/certificates"},
+            {"label": "Achievements", "href": "/achievements", "active_prefix": "/achievements"},
+            {"label": "Promotions", "href": "/promotions", "active_prefix": "/promotions"},
+            {"label": "Events", "href": "/events", "active_prefix": "/events"},
+            {"label": "Service", "href": "/service", "active_prefix": "/service"},
+            {"label": "Stores", "href": "/stores", "active_prefix": "/stores"},
+            {"label": "Welfare", "href": "/welfare", "active_prefix": "/welfare"},
+            {"label": "Discipline", "href": "/discipline", "active_prefix": "/discipline"},
+            {"label": "Guardians", "href": "/admin/guardians", "active_prefix": "/admin/guardians"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {"label": "Publish Notice", "href": "/notices/new", "active_prefix": "/notices/new"},
             {"label": "Roster", "href": "/admin/roster", "active_prefix": "/admin/roster"},
@@ -216,6 +282,7 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "href": "/dashboard/co",
                 "active_prefix": "/dashboard",
             },
+            {"label": "Cadets", "href": "/cadets", "active_prefix": "/cadets"},
             {
                 "label": "Escalated Leave",
                 "href": "/leave",
@@ -228,6 +295,19 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "active_prefix": "/attendance",
             },
             {"label": "Tasks", "href": "/tasks", "active_prefix": "/tasks"},
+            {"label": "Camps", "href": "/camps", "active_prefix": "/camps"},
+            {"label": "Training", "href": "/training", "active_prefix": "/training"},
+            {"label": "Academics", "href": "/academics", "active_prefix": "/academics"},
+            {"label": "Exams", "href": "/exams", "active_prefix": "/exams"},
+            {"label": "Certificates", "href": "/certificates", "active_prefix": "/certificates"},
+            {"label": "Achievements", "href": "/achievements", "active_prefix": "/achievements"},
+            {"label": "Promotions", "href": "/promotions", "active_prefix": "/promotions"},
+            {"label": "Events", "href": "/events", "active_prefix": "/events"},
+            {"label": "Service", "href": "/service", "active_prefix": "/service"},
+            {"label": "Stores", "href": "/stores", "active_prefix": "/stores"},
+            {"label": "Welfare", "href": "/welfare", "active_prefix": "/welfare"},
+            {"label": "Discipline", "href": "/discipline", "active_prefix": "/discipline"},
+            {"label": "Guardians", "href": "/admin/guardians", "active_prefix": "/admin/guardians"},
             {"label": "Notices", "href": "/notices", "active_prefix": "/notices", "badge": unread},
             {"label": "Publish Notice", "href": "/notices/new", "active_prefix": "/notices/new"},
             {
@@ -243,6 +323,21 @@ def _build_nav_items(role: str, bell: dict[str, int]) -> list[dict[str, Any]]:
                 "label": "Exam Resources",
                 "href": "/exam-resources",
                 "active_prefix": "/exam-resources",
+            },
+        ]
+    if role == "PARENT":
+        return [
+            {"label": "Parent Dashboard", "href": "/parent", "active_prefix": "/parent"},
+            {
+                "label": "Consents",
+                "href": "/parent/consents",
+                "active_prefix": "/parent/consents",
+                "badge": pending,
+            },
+            {
+                "label": "Activity Alerts",
+                "href": "/parent/notifications",
+                "active_prefix": "/parent/notifications",
             },
         ]
     return []
@@ -2088,8 +2183,552 @@ def fragment_reports_preview(
 
 def _format_roster_rows(cadets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for c in cadets:
-        c["actions"] = f'<span class="badge badge-xs badge-outline">{c["role"]}</span>'
+        cid = html.escape(str(c["id"]))
+        role_label = html.escape(str(c["role"]))
+        c["actions"] = (
+            f'<div class="inline-flex items-center gap-1.5">'
+            f'<span class="badge badge-xs badge-outline">{role_label}</span>'
+            f'<a href="/cadets/{cid}" class="btn btn-xs btn-outline">Profile</a>'
+            f'<a href="/cadets/{cid}/rank" class="btn btn-xs btn-ghost">Rank</a>'
+            f"</div>"
+        )
     return cadets
+
+
+def _format_rank_tenure_label(since_dt: datetime | date | None) -> str:
+    if not since_dt:
+        return "Current tenure"
+    if isinstance(since_dt, datetime):
+        base_date = since_dt.date()
+    else:
+        base_date = since_dt
+    days = max(0, (datetime.now(timezone.utc).date() - base_date).days)
+    if days >= 30:
+        months = days // 30
+        return f"{months} month(s)"
+    return f"{days} day(s)"
+
+
+def _build_cadet_profile_context(
+    db: Session, actor: User, cp: CadetProfile
+) -> dict[str, Any]:
+    """Assemble strictly database-backed unified cadet profile & rank context."""
+    cadet = _cadet_dict(cp)
+    unit_obj = db.query(Unit).filter(Unit.id == cp.unit_id).first() if cp.unit_id else None
+    cont_obj = (
+        db.query(Contingent).filter(Contingent.id == cp.contingent_id).first()
+        if cp.contingent_id
+        else None
+    )
+    cadet["unit_name"] = unit_obj.name if unit_obj else "Battalion"
+    cadet["contingent_name"] = cont_obj.name if cont_obj else "—"
+    cadet["guardian_name"] = cp.guardian_name
+    cadet["guardian_phone"] = cp.guardian_phone
+
+    att_recs = (
+        db.query(AttendanceRecord)
+        .filter(AttendanceRecord.cadet_id.in_([cp.id, cp.user_id]))
+        .order_by(AttendanceRecord.created_at.desc())
+        .all()
+    )
+    attended_cnt = sum(
+        1 for r in att_recs if r.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE)
+    )
+    absent_cnt = sum(1 for r in att_recs if r.status == AttendanceStatus.ABSENT)
+    leave_cnt = sum(1 for r in att_recs if r.status == AttendanceStatus.LEAVE)
+    att_pct = _compute_pct_for_records(att_recs) if att_recs else 0.0
+    recent_attendance = [
+        {
+            "parade_title": (
+                r.sheet.parade.title if (r.sheet and r.sheet.parade) else "Parade Session"
+            ),
+            "parade_date": (
+                r.sheet.parade.parade_date.isoformat()
+                if (r.sheet and r.sheet.parade and r.sheet.parade.parade_date)
+                else "—"
+            ),
+            "status": r.status.value if hasattr(r.status, "value") else str(r.status),
+        }
+        for r in att_recs[:5]
+    ]
+
+    task_q = db.query(Task).filter(Task.unit_id == cp.unit_id)
+    if cp.squad_id:
+        task_q = task_q.filter(
+            (Task.assignee_id == cp.user_id)
+            | ((Task.squad_id == cp.squad_id) & (Task.assignee_id.is_(None)))
+        )
+    else:
+        task_q = task_q.filter(Task.assignee_id == cp.user_id)
+    tasks_all = task_q.order_by(Task.created_at.desc()).all()
+    tasks_done = sum(1 for t in tasks_all if t.status == TaskStatus.DONE.value)
+    tasks_open = sum(
+        1
+        for t in tasks_all
+        if t.status in (TaskStatus.TODO.value, TaskStatus.IN_PROGRESS.value)
+    )
+    recent_tasks = [
+        {
+            "id": t.id,
+            "title": t.title,
+            "status": t.status,
+            "due_date": t.due_date.isoformat() if t.due_date else None,
+        }
+        for t in tasks_all[:5]
+    ]
+
+    leaves_all = (
+        db.query(LeaveRequest)
+        .filter(LeaveRequest.cadet_id.in_([cp.id, cp.user_id]))
+        .order_by(LeaveRequest.created_at.desc())
+        .all()
+    )
+    leaves_approved = sum(1 for lv in leaves_all if lv.status == LeaveStatus.APPROVED)
+    leaves_pending = sum(
+        1
+        for lv in leaves_all
+        if lv.status
+        in (
+            LeaveStatus.PENDING_LEADER,
+            LeaveStatus.PENDING_JUO,
+            LeaveStatus.PENDING_ANO,
+            LeaveStatus.PENDING_CO,
+        )
+    )
+    recent_leaves = [
+        {
+            "id": lv.id,
+            "from_date": lv.from_date.isoformat(),
+            "to_date": lv.to_date.isoformat(),
+            "reason": lv.reason,
+            "status": lv.status.value if hasattr(lv.status, "value") else str(lv.status),
+        }
+        for lv in leaves_all[:5]
+    ]
+
+    rank_history = get_cadet_rank_history(db, actor, cp.id)
+    latest_rh_dt = None
+    if rank_history and rank_history[0].get("date"):
+        try:
+            latest_rh_dt = datetime.fromisoformat(rank_history[0]["date"].replace("Z", "+00:00"))
+        except ValueError:
+            latest_rh_dt = None
+    rank_tenure_label = _format_rank_tenure_label(
+        latest_rh_dt or cp.enrollment_date or cp.created_at
+    )
+
+    cur_rank = cadet["rank"]
+    if cur_rank in CADET_RANK_ORDER:
+        idx = CADET_RANK_ORDER.index(cur_rank)
+        allowed_promotions = CADET_RANK_ORDER[idx + 1 :]
+        allowed_demotions = list(reversed(CADET_RANK_ORDER[:idx]))
+    else:
+        allowed_promotions = []
+        allowed_demotions = []
+
+    actor_role = _role_str(actor)
+    allowed_actions: list[str] = []
+    if actor_role in {"ANO", "CO"}:
+        allowed_actions.extend(["PROMOTE", "DEMOTE"])
+
+    rules = [
+        {
+            "description": "Active cadet account & squad placement",
+            "met": bool(cadet["is_active"] and cp.squad_id),
+            "current_value": "Active" if cadet["is_active"] else "Inactive",
+        },
+        {
+            "description": "Attendance >= 75% across marked parades",
+            "met": len(att_recs) > 0 and att_pct >= 75.0,
+            "current_value": (
+                f"{att_pct}% ({attended_cnt}/{len(att_recs)})"
+                if att_recs
+                else "No marked records"
+            ),
+        },
+        {
+            "description": "Completed at least 1 assigned task",
+            "met": tasks_done >= 1,
+            "current_value": f"{tasks_done} completed",
+        },
+        {
+            "description": "Eligible for next cadet rank tier",
+            "met": len(allowed_promotions) > 0,
+            "current_value": (
+                f"Next: {allowed_promotions[0]}" if allowed_promotions else "Highest tier (SUO)"
+            ),
+        },
+    ]
+    readiness = {
+        "met_count": sum(1 for r in rules if r["met"]),
+        "total_count": len(rules),
+        "rules": rules,
+    }
+
+    academics = (
+        db.query(AcademicRecord)
+        .filter(AcademicRecord.cadet_id == cp.id)
+        .order_by(AcademicRecord.academic_year.desc(), AcademicRecord.semester.desc())
+        .all()
+    )
+    training_rows = (
+        db.query(TrainingParticipation)
+        .filter(TrainingParticipation.cadet_id == cp.id)
+        .order_by(TrainingParticipation.created_at.desc())
+        .all()
+    )
+    camp_rows = (
+        db.query(CampApplication)
+        .filter(CampApplication.cadet_id == cp.id)
+        .order_by(CampApplication.created_at.desc())
+        .all()
+    )
+    achievement_rows = (
+        db.query(Achievement)
+        .filter(Achievement.cadet_id == cp.id)
+        .order_by(Achievement.awarded_date.desc())
+        .all()
+    )
+    cert_rows = (
+        db.query(Certificate)
+        .filter(Certificate.cadet_id == cp.id)
+        .order_by(Certificate.issued_date.desc())
+        .all()
+    )
+    exam_rows = (
+        db.query(ExamResult)
+        .filter(ExamResult.cadet_id == cp.id)
+        .order_by(ExamResult.exam_year.desc())
+        .all()
+    )
+    proposal_rows = (
+        db.query(PromotionProposal)
+        .filter(PromotionProposal.cadet_id == cp.id)
+        .order_by(PromotionProposal.created_at.desc())
+        .all()
+    )
+
+    is_self = str(cp.user_id) == str(actor.id)
+    is_authorized_confidential = (
+        is_self
+        or actor_role == "CO"
+        or (
+            actor_role == "ANO"
+            and actor.contingent_id
+            and str(actor.contingent_id) == str(cp.contingent_id)
+        )
+    )
+    discipline_rows: list[DisciplineRecord] = []
+    if is_authorized_confidential:
+        discipline_rows = (
+            db.query(DisciplineRecord)
+            .filter(DisciplineRecord.cadet_id == cp.id)
+            .order_by(DisciplineRecord.incident_date.desc())
+            .all()
+        )
+    welfare_rows: list[WelfareRequest] = []
+    if is_authorized_confidential:
+        welfare_rows = (
+            db.query(WelfareRequest)
+            .filter(WelfareRequest.cadet_id == cp.id)
+            .order_by(WelfareRequest.created_at.desc())
+            .all()
+        )
+    else:
+        welfare_rows = (
+            db.query(WelfareRequest)
+            .filter(
+                WelfareRequest.cadet_id == cp.id,
+                WelfareRequest.assigned_to_id == actor.id,
+            )
+            .order_by(WelfareRequest.created_at.desc())
+            .all()
+        )
+
+    return {
+        "cadet": cadet,
+        "attendance_summary": {
+            "total": len(att_recs),
+            "attended": attended_cnt,
+            "absent": absent_cnt,
+            "leave": leave_cnt,
+            "attendance_pct": att_pct,
+        },
+        "recent_attendance": recent_attendance,
+        "task_summary": {
+            "total": len(tasks_all),
+            "completed": tasks_done,
+            "open_count": tasks_open,
+        },
+        "recent_tasks": recent_tasks,
+        "leave_summary": {
+            "total": len(leaves_all),
+            "approved": leaves_approved,
+            "pending": leaves_pending,
+        },
+        "recent_leaves": recent_leaves,
+        "rank_history": rank_history,
+        "rank_tenure_label": rank_tenure_label,
+        "readiness": readiness,
+        "allowed_actions": allowed_actions,
+        "allowed_promotions": allowed_promotions,
+        "allowed_demotions": allowed_demotions,
+        "academic_records": [
+            {
+                "semester": a.semester,
+                "academic_year": a.academic_year,
+                "standing": a.standing,
+                "cgpa": a.cgpa,
+            }
+            for a in academics[:4]
+        ],
+        "latest_cgpa": round(float(academics[0].cgpa), 2) if academics else None,
+        "training_participations": [
+            {
+                "title": tp.session.title if tp.session else "Training",
+                "date": tp.session.session_date.isoformat() if tp.session else "",
+                "attended": tp.attended,
+                "score": tp.assessment_score,
+            }
+            for tp in training_rows[:5]
+        ],
+        "camp_participations": [
+            {
+                "title": ca.camp.title if ca.camp else "Camp",
+                "type": ca.camp.camp_type if ca.camp else "",
+                "status": ca.status,
+            }
+            for ca in camp_rows[:5]
+        ],
+        "achievements": [
+            {
+                "title": ac.title,
+                "level": ac.level,
+                "awarded_date": ac.awarded_date.isoformat(),
+            }
+            for ac in achievement_rows[:5]
+        ],
+        "certificates": [
+            {
+                "id": c.id,
+                "title": c.title,
+                "certificate_no": c.certificate_no,
+                "issued_date": c.issued_date.isoformat(),
+            }
+            for c in cert_rows[:5]
+        ],
+        "exam_results": [
+            {
+                "exam_level": (
+                    er.exam_level.value
+                    if hasattr(er.exam_level, "value")
+                    else str(er.exam_level)
+                ),
+                "exam_year": er.exam_year,
+                "marks": er.marks,
+                "grade": er.grade,
+                "passed": er.passed,
+            }
+            for er in exam_rows[:5]
+        ],
+        "promotion_proposals": [
+            {
+                "from_rank": (
+                    pr.from_rank.value if hasattr(pr.from_rank, "value") else str(pr.from_rank)
+                ),
+                "to_rank": pr.to_rank.value if hasattr(pr.to_rank, "value") else str(pr.to_rank),
+                "status": pr.status,
+            }
+            for pr in proposal_rows[:5]
+        ],
+        "can_view_confidential": bool(is_authorized_confidential),
+        "discipline_records": [
+            {
+                "record_type": dr.record_type,
+                "incident_date": dr.incident_date.isoformat(),
+                "description": dr.description,
+                "resolved": dr.resolved,
+            }
+            for dr in discipline_rows[:5]
+        ],
+        "welfare_requests": [
+            {
+                "kind": wr.kind,
+                "subject": wr.subject,
+                "status": wr.status,
+            }
+            for wr in welfare_rows[:5]
+        ],
+    }
+
+
+@router.get("/cadets", response_class=HTMLResponse)
+def cadets_directory_page(
+    request: Request,
+    q: str | None = None,
+    company_id: str | None = None,
+    rank: str | None = None,
+    db: Session = Depends(get_db),
+):
+    user, err = _require_auth_or_redirect(
+        request, db, {"CADET", "CADET_LEADER", "JUO", "ANO", "CO"}
+    )
+    if err:
+        return err
+    role = _role_str(user)
+    clean_q = (q or "").strip() or None
+    clean_rank = (rank or "").strip().upper() or None
+    if clean_rank and clean_rank not in {r.value for r in Rank}:
+        clean_rank = None
+
+    clean_company_id = (company_id or "").strip() or None
+    if clean_company_id:
+        comp = resolve_company_scope(db, clean_company_id)
+        if role in {"CADET", "CADET_LEADER"}:
+            u_comp, _ = _resolve_user_org_scope(db, user)
+            if not u_comp or str(comp.id) != str(u_comp):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Company is outside your assigned scope",
+                )
+        else:
+            enforce_scope(
+                user,
+                target_unit_id=comp.unit_id,
+                target_contingent_id=comp.contingent_id,
+                target_company_id=comp.id,
+            )
+
+    cadets = list_cadets(
+        db, user, company_id=clean_company_id, rank=clean_rank, q=clean_q
+    )
+    for c in cadets:
+        recs = (
+            db.query(AttendanceRecord)
+            .filter(AttendanceRecord.cadet_id.in_([c["id"], c["user_id"]]))
+            .all()
+        )
+        c["total_attendance_records"] = len(recs)
+        c["attendance_pct"] = _compute_pct_for_records(recs) if recs else 0.0
+
+    companies: list[dict[str, str]] = []
+    if role == "CO" and user.unit_id:
+        companies = [
+            {"id": comp.id, "name": comp.name}
+            for comp in db.query(Company)
+            .filter(Company.unit_id == user.unit_id)
+            .order_by(Company.name.asc())
+            .all()
+        ]
+    elif role == "ANO":
+        ano_cont = require_ano_contingent(
+            user, "Forbidden: ANO account has no assigned contingent."
+        )
+        companies = [
+            {"id": comp.id, "name": comp.name}
+            for comp in db.query(Company)
+            .filter(Company.contingent_id == ano_cont)
+            .order_by(Company.name.asc())
+            .all()
+        ]
+    elif role == "JUO":
+        juo_comp = require_juo_company(user, "Forbidden: JUO account has no assigned company.")
+        comp_obj = db.query(Company).filter(Company.id == juo_comp).first()
+        if comp_obj:
+            companies = [{"id": comp_obj.id, "name": comp_obj.name}]
+
+    allowed_actions: list[str] = []
+    if role in {"JUO", "ANO", "CO"}:
+        allowed_actions.append("EXPORT")
+    if role in {"ANO", "CO"}:
+        allowed_actions.append("IMPORT")
+
+    ranks = [r.value for r in Rank if r != Rank.OFFICER]
+    return _render_page(
+        request,
+        "cadets/roster.html",
+        db,
+        user,
+        extra={
+            "cadets": cadets,
+            "companies": companies,
+            "selected_company_id": clean_company_id or "",
+            "selected_rank": clean_rank or "",
+            "q": clean_q or "",
+            "ranks": ranks,
+            "allowed_actions": allowed_actions,
+        },
+    )
+
+
+@router.get("/me", response_class=HTMLResponse)
+def my_cadet_twin_page(request: Request, db: Session = Depends(get_db)):
+    user, err = _require_auth_or_redirect(request, db)
+    if err:
+        return err
+    cp = db.query(CadetProfile).filter(CadetProfile.user_id == user.id).first()
+    if not cp:
+        return _render_page(
+            request,
+            "errors/404.html",
+            db,
+            user,
+            extra={"message": "No cadet profile is linked to this account."},
+            status_code=404,
+        )
+    return _render_page(
+        request,
+        "cadets/twin.html",
+        db,
+        user,
+        extra=_build_cadet_profile_context(db, user, cp),
+    )
+
+
+@router.get("/cadets/{cadet_id}", response_class=HTMLResponse)
+def cadet_twin_page(request: Request, cadet_id: str, db: Session = Depends(get_db)):
+    user, err = _require_auth_or_redirect(request, db)
+    if err:
+        return err
+    cp = _resolve_cadet_profile(db, cadet_id)
+    enforce_scope(
+        user,
+        target_unit_id=cp.unit_id,
+        target_contingent_id=cp.contingent_id,
+        target_company_id=cp.company_id,
+        target_squad_id=cp.squad_id,
+        target_cadet_id=cp.user_id,
+    )
+    return _render_page(
+        request,
+        "cadets/twin.html",
+        db,
+        user,
+        extra=_build_cadet_profile_context(db, user, cp),
+    )
+
+
+@router.get("/cadets/{cadet_id}/rank", response_class=HTMLResponse)
+def cadet_rank_page(request: Request, cadet_id: str, db: Session = Depends(get_db)):
+    user, err = _require_auth_or_redirect(request, db)
+    if err:
+        return err
+    cp = _resolve_cadet_profile(db, cadet_id)
+    enforce_scope(
+        user,
+        target_unit_id=cp.unit_id,
+        target_contingent_id=cp.contingent_id,
+        target_company_id=cp.company_id,
+        target_squad_id=cp.squad_id,
+        target_cadet_id=cp.user_id,
+    )
+    return _render_page(
+        request,
+        "cadets/rank.html",
+        db,
+        user,
+        extra=_build_cadet_profile_context(db, user, cp),
+    )
 
 
 @router.get("/admin/roster", response_class=HTMLResponse)

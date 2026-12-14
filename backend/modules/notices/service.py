@@ -317,6 +317,9 @@ def visible_notices_query(
             )
         )
 
+    if user_role_val == "PARENT":
+        return query.filter(False)
+
     return query
 
 

@@ -66,6 +66,27 @@ EXPECTED_TABLES = {
     "refresh_token",
     "otp_code",
     "task",
+    "camp",
+    "camp_application",
+    "training_session",
+    "training_participation",
+    "academic_record",
+    "exam_registration",
+    "exam_result",
+    "certificate",
+    "achievement",
+    "promotion_proposal",
+    "event",
+    "event_registration",
+    "service_activity",
+    "service_participation",
+    "inventory_item",
+    "inventory_issue",
+    "discipline_record",
+    "welfare_request",
+    "guardian_link",
+    "visibility_setting",
+    "consent_record",
 }
 
 
@@ -94,7 +115,10 @@ class DatabaseLayerTests(unittest.TestCase):
         self.assertEqual(set(inspector.get_table_names()), EXPECTED_TABLES)
 
     def test_frozen_enum_values_match_contract(self) -> None:
-        self.assertEqual([e.value for e in Role], ["CADET", "CADET_LEADER", "JUO", "ANO", "CO"])
+        self.assertEqual(
+            [e.value for e in Role],
+            ["CADET", "CADET_LEADER", "JUO", "ANO", "CO", "PARENT"],
+        )
         self.assertEqual(
             [e.value for e in Rank],
             ["CADET", "LCPL", "CPL", "SGT", "CQMS", "CSM", "JUO", "SUO", "OFFICER"],

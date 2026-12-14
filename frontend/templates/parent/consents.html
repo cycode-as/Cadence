@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Guardian Consents — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Guardian Consent Requests</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Explicit guardian approval for camps, travel, and unit activities.</p>
+  </div>
+
+  {% if consents %}
+  <div class="space-y-4">
+    {% for c in consents %}
+    <div class="cadence-card p-5 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="badge badge-xs badge-khaki mr-2">{{ c.consent_type }}</span>
+          <span class="font-bold">{{ c.title }}</span>
+        </div>
+        <span class="badge badge-xs {{ 'badge-success' if c.status == 'APPROVED' else ('badge-error' if c.status == 'DECLINED' else 'badge-warning') }}">{{ c.status }}</span>
+      </div>
+      <div class="text-xs text-[var(--cadence-muted)]">Cadet: {{ c.cadet_name }} ({{ c.cadet_no }}){% if c.deadline %} &middot; Deadline: {{ c.deadline }}{% endif %}</div>
+      {% if c.details %}<p class="text-sm">{{ c.details }}</p>{% endif %}
+      {% if c.status == 'PENDING' %}
+      <div class="flex flex-wrap gap-2 pt-2">
+        <button type="button" class="btn btn-xs btn-success"
+                hx-post="/api/parent/consents/{{ c.id }}/respond"
+                hx-vals='{"decision": "APPROVED"}'
+                hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Approve Consent</button>
+        <button type="button" class="btn btn-xs btn-error btn-outline"
+                hx-post="/api/parent/consents/{{ c.id }}/respond"
+                hx-vals='{"decision": "DECLINED"}'
+                hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Decline</button>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+    <div class="cadence-card p-6">
+      {{ render_empty("No consent requests", "Any camp or travel consent requests for your linked cadet will appear here.") }}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
