@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import json
 import secrets
 from urllib.parse import parse_qs
 
@@ -91,7 +92,9 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         has_auth_cookie = bool(
-            request.cookies.get("access_token") or request.cookies.get("mfa_pending")
+            request.cookies.get("access_token")
+            or request.cookies.get("refresh_token")
+            or request.cookies.get("mfa_pending")
         )
         cookie_csrf = request.cookies.get(CSRF_COOKIE_NAME)
 
@@ -115,18 +118,27 @@ class CSRFMiddleware(BaseHTTPMiddleware):
 
             request._receive = _receive  # Preserve body for downstream handlers
 
-            # JSON API calls sending explicit token payloads (mobile/test API clients)
+            # JSON API calls sending explicit non-empty token payloads (mobile/test clients)
             # do not rely on cookie auth; cookie-only refresh/logout still enforce CSRF.
+            has_explicit_refresh_token = False
             if (
                 "application/json" in content_type
                 and request.headers.get("hx-request") != "true"
-                and (
-                    request.url.path == "/auth/login"
-                    or (
-                        request.url.path in {"/auth/refresh", "/auth/logout"}
-                        and b"refresh_token" in body_bytes
+                and request.url.path in {"/auth/refresh", "/auth/logout"}
+                and body_bytes
+            ):
+                try:
+                    parsed_body = json.loads(body_bytes.decode("utf-8", errors="ignore"))
+                    has_explicit_refresh_token = isinstance(parsed_body, dict) and bool(
+                        str(parsed_body.get("refresh_token") or "").strip()
                     )
-                )
+                except Exception:
+                    has_explicit_refresh_token = False
+
+            if (
+                "application/json" in content_type
+                and request.headers.get("hx-request") != "true"
+                and (request.url.path == "/auth/login" or has_explicit_refresh_token)
             ):
                 return await call_next(request)
 

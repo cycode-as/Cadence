@@ -8,7 +8,6 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 import pyotp
-
 from database.base import new_uuid
 from database.models import (
     AttendanceSheet,
@@ -21,6 +20,7 @@ from database.models import (
     ScopeType,
     SheetStatus,
 )
+
 from tests.conftest import auth_headers_for
 
 
@@ -342,13 +342,47 @@ def test_end_to_end_attendance_leave_notices_admin_and_analytics(client, seed_da
     assert len(audit_res.json()["items"]) > 0
 
 
-def test_websocket_cookie_auth_and_presence(client, seed_data):
+def test_websocket_cookie_auth_and_presence(client, seed_data, db_session):
+    from database.base import new_uuid
+    from database.models import AttendanceSheet, Parade, SheetStatus
+
+    parade = Parade(
+        id=new_uuid(),
+        unit_id=seed_data["unit"].id,
+        contingent_id=seed_data["contingent"].id,
+        company_id=seed_data["company"].id,
+        title="WS Presence Parade",
+        parade_date=date.today(),
+        created_by_id=seed_data["ano"].id,
+    )
+    db_session.add(parade)
+    db_session.flush()
+    sheet = AttendanceSheet(
+        id=new_uuid(),
+        unit_id=seed_data["unit"].id,
+        contingent_id=seed_data["contingent"].id,
+        company_id=seed_data["company"].id,
+        parade_id=parade.id,
+        squad_id=seed_data["squad1"].id,
+        status=SheetStatus.DRAFT,
+    )
+    db_session.add(sheet)
+    db_session.commit()
+
     _browser_login(client, "cadet1@cadence.ncc", "CadencePass123!")
     with client.websocket_connect("/ws") as ws:
-        ws.send_text(json.dumps({"type": "presence.join", "entity": "sheet", "entity_id": "s1"}))
+        ws.send_text(
+            json.dumps(
+                {
+                    "type": "presence.join",
+                    "entity": "attendance_sheet",
+                    "entity_id": sheet.id,
+                }
+            )
+        )
         msg = ws.receive_json()
         assert msg["event"] == "presence.updated"
-        assert msg["entity_id"] == "s1"
+        assert msg["entity_id"] == sheet.id
         assert len(msg["viewers"]) >= 1
 
 

@@ -19,7 +19,7 @@
 
       <ul class="space-y-1">
         {% for item in nav_items | default([]) %}
-        {% set is_active = (current_path is defined and (current_path == item.href or (item.active_prefix is defined and item.active_prefix and current_path.startswith(item.active_prefix)))) %}
+        {% set is_active = (current_path is defined and (current_path == item.href or (item.active_prefix is defined and item.active_prefix and current_path.startswith(item.active_prefix) and not (item.href == '/leave' and current_path == '/leave/apply')))) %}
         <li>
           <a
             href="{{ item.href }}"

@@ -17,7 +17,7 @@ class NoticeCreateRequest(BaseModel):
     target_scope_type: ScopeType | str | None = None
     target_scope_id: str | None = None
     is_published: bool = True
-    is_public: bool | None = None
+    is_public: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -27,10 +27,10 @@ class NoticeCreateRequest(BaseModel):
                 data["body"] = data["content"]
             elif "body" in data and "content" not in data:
                 data["content"] = data["body"]
-            if "is_public" in data and "is_published" not in data:
-                data["is_published"] = data["is_public"]
-            elif "is_published" in data and "is_public" not in data:
-                data["is_public"] = data["is_published"]
+            if "is_public" in data and data["is_public"] is not None:
+                data["is_public"] = bool(data["is_public"])
+                if "is_published" not in data:
+                    data["is_published"] = data["is_public"]
             if data.get("target_squad_id"):
                 data["target_squad_id"] = str(data["target_squad_id"])
         return data

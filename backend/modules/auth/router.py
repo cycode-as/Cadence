@@ -113,18 +113,31 @@ def _render_auth_template(
     template_name: str,
     context: dict,
     status_code: int = 200,
+    auth_user: User | None = None,
 ) -> HTMLResponse:
     csrf = ensure_csrf_cookie(request)
-    ctx = {
-        "request": request,
-        "user": {
+    if auth_user is not None:
+        role_val = auth_user.role.value if hasattr(auth_user.role, "value") else str(auth_user.role)
+        user_ctx = {
+            "id": str(auth_user.id),
+            "full_name": auth_user.full_name,
+            "role": role_val,
+            "rank": None,
+            "scope_type": role_val,
+            "scope_name": auth_user.email,
+        }
+    else:
+        user_ctx = {
             "id": None,
             "full_name": "Guest Visitor",
             "role": "GUEST",
             "rank": None,
             "scope_type": "PUBLIC",
             "scope_name": "Public Portal",
-        },
+        }
+    ctx = {
+        "request": request,
+        "user": user_ctx,
         "nav_items": [],
         "bell": {"unread_notices": 0, "pending_actions": 0},
         "csrf_token": csrf,
@@ -289,12 +302,13 @@ async def change_password(
         cur_pw = str(form.get("current_password") or "")
         new_pw = str(form.get("new_password") or "")
         conf_pw = str(form.get("confirm_password") or "")
-        if len(new_pw) < 10 or new_pw != conf_pw:
+        if len(new_pw) < 8 or new_pw != conf_pw:
             return _render_auth_template(
                 request,
                 "auth/change_password.html",
-                {"error_message": "Passwords must match and be at least 10 characters."},
+                {"error_message": "Passwords must match and be at least 8 characters."},
                 status_code=422,
+                auth_user=current_user,
             )
         if not verify_password(cur_pw, current_user.password_hash or ""):
             return _render_auth_template(
@@ -302,6 +316,7 @@ async def change_password(
                 "auth/change_password.html",
                 {"error_message": "Current password is incorrect."},
                 status_code=422,
+                auth_user=current_user,
             )
         if cur_pw == new_pw:
             return _render_auth_template(
@@ -309,6 +324,7 @@ async def change_password(
                 "auth/change_password.html",
                 {"error_message": "New password must be different from current password."},
                 status_code=422,
+                auth_user=current_user,
             )
         current_user.password_hash = hash_password(new_pw)
         current_user.must_change_password = False
@@ -335,6 +351,7 @@ async def change_password(
             "auth/change_password.html",
             {"success_message": "Password updated successfully."},
             status_code=200,
+            auth_user=current_user,
         )
 
     body = await request.json()

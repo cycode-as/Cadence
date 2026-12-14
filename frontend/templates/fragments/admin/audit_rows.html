@@ -1,6 +1,6 @@
 {% for row in items %}
 <tr class="hover:bg-base-100 dark:hover:bg-base-200/50 transition" data-audit-id="{{ row.id }}">
-  <td>{{ row.timestamp if row.timestamp is not none else '&mdash;' | safe }}</td>
+  <td>{{ (row.timestamp | format_ist) if row.timestamp is not none else '&mdash;' | safe }}</td>
   <td>{{ row.actor if row.actor is not none else '&mdash;' | safe }}</td>
   <td>{{ row.action if row.action is not none else '&mdash;' | safe }}</td>
   <td>{{ row.entity if row.entity is not none else '&mdash;' | safe }}</td>

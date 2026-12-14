@@ -15,6 +15,7 @@ from database.models import (
 )
 from fastapi import HTTPException, status
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from modules.notices.schemas import (
@@ -103,6 +104,11 @@ def create_notice(
             else ScopeType(str(data.target_scope_type).upper())
         )
         if target_scope_type == ScopeType.BATTALION:
+            if user_role == "JUO":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: JUO cannot publish battalion-wide notices",
+                )
             if (
                 data.target_scope_id
                 and user.unit_id
@@ -114,6 +120,11 @@ def create_notice(
                 )
             target_scope_id = str(data.target_scope_id or user.unit_id)
         elif target_scope_type == ScopeType.CONTINGENT:
+            if user_role == "JUO":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: JUO cannot publish contingent-wide notices",
+                )
             if data.target_scope_id:
                 cont = (
                     db.query(Contingent)
@@ -176,11 +187,16 @@ def create_notice(
         else:
             target_scope_id = str(data.target_scope_id or user.unit_id)
     else:
+        if user_role == "JUO":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: JUO must specify a company or squad notice scope",
+            )
         target_scope_type = ScopeType.BATTALION
         target_scope_id = user.unit_id
 
     body_text = data.content or data.body or ""
-    is_pub = data.is_public if data.is_public is not None else data.is_published
+    is_pub = bool(data.is_public)
 
     notice = Notice(
         id=new_uuid(),
@@ -219,11 +235,13 @@ def create_notice(
     return map_notice_response(notice)
 
 
-def list_notices(
+def visible_notices_query(
     db: Session,
     user: User,
-) -> list[NoticeResponse]:
-    """List notices visible to the user within their authorized scope."""
+    *,
+    fail_closed_on_missing_scope: bool = True,
+):
+    """Build SQLAlchemy query for notices visible to ``user`` within their authorized scope."""
     query = db.query(Notice).filter(Notice.unit_id == user.unit_id)
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
@@ -252,9 +270,17 @@ def list_notices(
             )
         if user_role_val in ("Leader", "CADET_LEADER"):
             conditions.append(Notice.author_id == user.id)
-        query = query.filter(or_(*conditions))
-    elif user_role_val == "JUO":
-        juo_company = require_juo_company(user, "Forbidden: JUO account has no assigned company.")
+        return query.filter(or_(*conditions))
+
+    if user_role_val == "JUO":
+        if fail_closed_on_missing_scope:
+            juo_company = require_juo_company(
+                user, "Forbidden: JUO account has no assigned company."
+            )
+        elif not user_company:
+            return query.filter(Notice.author_id == user.id)
+        else:
+            juo_company = user_company
         comp_obj = db.query(Company).filter(Company.id == juo_company).first()
         juo_contingent = (comp_obj.contingent_id if comp_obj else None) or user_contingent
         comp_squad_ids = [
@@ -276,10 +302,14 @@ def list_notices(
                 (Notice.target_scope_type == ScopeType.SQUAD)
                 & (Notice.target_scope_id.in_(comp_squad_ids))
             )
-        query = query.filter(or_(*conditions))
-    elif user_role_val == "ANO":
-        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
-        query = query.filter(
+        return query.filter(or_(*conditions))
+
+    if user_role_val == "ANO":
+        if fail_closed_on_missing_scope:
+            require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+        elif not user.contingent_id:
+            return query.filter(False)
+        return query.filter(
             or_(
                 Notice.target_scope_type == ScopeType.BATTALION,
                 Notice.contingent_id == user.contingent_id,
@@ -287,7 +317,19 @@ def list_notices(
             )
         )
 
-    notices = query.order_by(Notice.created_at.desc()).all()
+    return query
+
+
+def list_notices(
+    db: Session,
+    user: User,
+) -> list[NoticeResponse]:
+    """List notices visible to the user within their authorized scope."""
+    notices = (
+        visible_notices_query(db, user, fail_closed_on_missing_scope=True)
+        .order_by(Notice.created_at.desc())
+        .all()
+    )
     return [map_notice_response(n) for n in notices]
 
 
@@ -404,10 +446,14 @@ def update_notice(
     if user_role_val == "ANO":
         require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
         if (
-            notice.target_scope_type != ScopeType.BATTALION
-            and notice.contingent_id
-            and str(notice.contingent_id) != str(user.contingent_id)
+            notice.target_scope_type == ScopeType.BATTALION
             and notice.author_id != user.id
+        ) or (
+            notice.target_scope_type != ScopeType.BATTALION
+            and (
+                not notice.contingent_id
+                or str(notice.contingent_id) != str(user.contingent_id)
+            )
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -440,7 +486,13 @@ def update_notice(
     if data.title is not None:
         notice.title = data.title
     if data.content is not None or data.body is not None:
-        notice.body = data.content or data.body
+        new_body = data.content if data.content is not None else data.body
+        if not new_body or len(str(new_body).strip()) < 5:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Notice content must be at least 5 characters",
+            )
+        notice.body = str(new_body)
     if data.target_squad_id is not None:
         squad = resolve_squad_scope(db, str(data.target_squad_id))
         enforce_scope(
@@ -501,10 +553,14 @@ def delete_notice(
     if user_role_val == "ANO":
         require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
         if (
-            notice.target_scope_type != ScopeType.BATTALION
-            and notice.contingent_id
-            and str(notice.contingent_id) != str(user.contingent_id)
+            notice.target_scope_type == ScopeType.BATTALION
             and notice.author_id != user.id
+        ) or (
+            notice.target_scope_type != ScopeType.BATTALION
+            and (
+                not notice.contingent_id
+                or str(notice.contingent_id) != str(user.contingent_id)
+            )
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -547,7 +603,10 @@ def mark_notice_read(db: Session, user: User, notice_id: str) -> dict[str, int |
                 read_at=utc_now(),
             )
         )
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
 
     from modules.org.service import get_bell_counts
 

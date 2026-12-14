@@ -13,13 +13,17 @@ if _backend_dir not in sys.path:
 if _repo_root not in sys.path:
     sys.path.insert(0, _repo_root)
 
-from core.config import settings
-from core.csrf import CSRFMiddleware, ensure_csrf_cookie
-from core.security import InvalidTokenError, TokenExpiredError
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from frontend.pages.common import STATIC_DIR, templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from core.config import settings
+from core.csrf import CSRFMiddleware, ensure_csrf_cookie
+from core.security import InvalidTokenError, TokenExpiredError
+from database.session import init_engine
 from frontend_routes import _get_optional_user, _render_page
 from frontend_routes import router as frontend_router
 from modules.attendance.router import router as attendance_router
@@ -31,10 +35,6 @@ from modules.org.router import router as org_router
 from modules.reports.router import router as reports_router
 from modules.tasks.router import router as tasks_router
 from realtime.websocket import router as ws_router
-from starlette.exceptions import HTTPException as StarletteHTTPException
-
-from database.session import init_engine
-from frontend.pages.common import STATIC_DIR, templates
 
 
 @asynccontextmanager
@@ -60,7 +60,7 @@ app = FastAPI(
 app.add_middleware(CSRFMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.get_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

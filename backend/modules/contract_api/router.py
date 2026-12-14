@@ -103,6 +103,8 @@ def _allowed_sheet_actions(user: User, sheet: AttendanceSheet) -> list[str]:
         actions.extend(["EDIT", "SUBMIT"])
     elif st == "SUBMITTED" and role in {"JUO", "ANO", "CO"}:
         actions.extend(["REVIEW", "RETURN"])
+        if role in {"ANO", "CO"}:
+            actions.append("APPROVE")
     elif st == "JUO_REVIEWED" and role in {"ANO", "CO"}:
         actions.extend(["APPROVE", "RETURN"])
     elif st in {"ANO_APPROVED", "LOCKED"} and role in {"ANO", "CO"}:
@@ -149,7 +151,8 @@ def build_sheet_view_model(db: Session, user: User, sheet_id: str) -> dict[str, 
     }
     squad_cadets = (
         db.query(CadetProfile)
-        .filter(CadetProfile.squad_id == sheet.squad_id)
+        .join(User, CadetProfile.user_id == User.id)
+        .filter(CadetProfile.squad_id == sheet.squad_id, User.is_active.is_(True))
         .order_by(CadetProfile.cadet_no.asc())
         .all()
     )
@@ -308,6 +311,31 @@ def api_get_sheet(
     return build_sheet_view_model(db, current_user, sheet_id)
 
 
+def _resolve_active_sheet_cadet(db: Session, sheet: AttendanceSheet, uid: str) -> CadetProfile:
+    """Resolve and validate an active CadetProfile belonging to ``sheet``'s squad."""
+    cp = (
+        db.query(CadetProfile)
+        .filter((CadetProfile.id == uid) | (CadetProfile.user_id == uid))
+        .first()
+    )
+    if not cp:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cadet ID {uid} does not exist",
+        )
+    if not cp.user or not cp.user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot mark attendance for an inactive cadet",
+        )
+    if str(cp.squad_id) != str(sheet.squad_id) or str(cp.unit_id) != str(sheet.unit_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cadet does not belong to this sheet's squad",
+        )
+    return cp
+
+
 @router.put("/attendance/sheets/{sheet_id}/records")
 async def api_save_sheet_records(
     sheet_id: str,
@@ -333,21 +361,7 @@ async def api_save_sheet_records(
 
     for rec_item in raw_records:
         uid = str(rec_item.get("cadet_id"))
-        cp = (
-            db.query(CadetProfile)
-            .filter((CadetProfile.id == uid) | (CadetProfile.user_id == uid))
-            .first()
-        )
-        if not cp:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Cadet ID {uid} does not exist",
-            )
-        if str(cp.squad_id) != str(sheet.squad_id) or str(cp.unit_id) != str(sheet.unit_id):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cadet does not belong to this sheet's squad",
-            )
+        cp = _resolve_active_sheet_cadet(db, sheet, uid)
         st_enum = parse_attendance_status(rec_item.get("status", "PRESENT"))
         remarks = rec_item.get("remarks")
         existing = (
@@ -421,22 +435,13 @@ async def api_submit_sheet(
     if entries:
         # Replace/save any draft records before submitting
         for item in entries:
+            if not isinstance(item, dict) or not item.get("cadet_id"):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Each attendance record must include cadet_id",
+                )
             uid = str(item["cadet_id"])
-            cp = (
-                db.query(CadetProfile)
-                .filter((CadetProfile.id == uid) | (CadetProfile.user_id == uid))
-                .first()
-            )
-            if not cp:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Cadet ID {uid} does not exist",
-                )
-            if str(cp.squad_id) != str(sheet.squad_id) or str(cp.unit_id) != str(sheet.unit_id):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Cadet does not belong to this sheet's squad",
-                )
+            cp = _resolve_active_sheet_cadet(db, sheet, uid)
             existing = (
                 db.query(AttendanceRecord)
                 .filter(AttendanceRecord.sheet_id == sheet.id, AttendanceRecord.cadet_id == cp.id)
@@ -1040,7 +1045,7 @@ def api_mark_notice_read(
     if _is_htmx(request):
         notice = get_notice(db, current_user, notice_id)
         csrf_token = request.cookies.get("csrf_token") or ""
-        return templates.TemplateResponse(
+        resp = templates.TemplateResponse(
             request,
             "fragments/notices/card.html",
             {
@@ -1054,6 +1059,8 @@ def api_mark_notice_read(
                 "csrf_token": csrf_token,
             },
         )
+        resp.headers["HX-Trigger"] = "bellUpdated"
+        return resp
     return res
 
 

@@ -29,6 +29,12 @@
           {% endfor %}
         </select>
       </div>
+      {% if user.role in ['ANO', 'CO'] %}
+      <label class="label cursor-pointer justify-start gap-3">
+        <input type="checkbox" name="is_public" value="true" class="checkbox checkbox-sm" />
+        <span class="label-text">Publish to Public Notice Board</span>
+      </label>
+      {% endif %}
       <div class="flex justify-end gap-3">
         <a href="/notices" class="btn btn-outline">Cancel</a>
         <button type="submit" class="btn btn-cadence">Publish Notice</button>

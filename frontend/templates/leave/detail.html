@@ -31,7 +31,7 @@
       />
     </div>
     {% endif %}
-    <div class="flex flex-wrap gap-3 justify-end">
+    <div class="flex flex-wrap gap-3 justify-end" hx-on::before-request="document.getElementById('form-error-banner')?.classList.add('hidden')">
       {% if 'FORWARD' in allowed_actions %}
       <button class="btn btn-cadence" hx-post="/api/leave/{{ leave.id }}/forward" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Forward</button>
       {% endif %}

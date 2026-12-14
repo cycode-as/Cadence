@@ -314,6 +314,11 @@ def generate_otp(
     - Stores SHA-256 hash of the OTP code in database.
     - Returns the plaintext code to be delivered to the user.
     """
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled",
+        )
     purpose_str = normalize_otp_purpose(purpose)
     now = utc_now()
 
@@ -361,6 +366,11 @@ def verify_otp(
     - Single-use verification.
     - Reject expired or consumed OTPs.
     """
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled",
+        )
     if not code or not isinstance(code, str) or not code.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -120,6 +120,10 @@ def check_scope(
                 if user_squad_id is not None:
                     return _match_id(user_squad_id, target_squad_id)
                 return False
+            # target_cadet_id provided without target_company_id or target_squad_id
+            return False
+        if target_contingent_id is not None and user.contingent_id is not None:
+            return _match_id(user.contingent_id, target_contingent_id)
         return True
 
     # Leader: Squad-level access (fail closed if squad_id is missing for scoped resources)
@@ -136,6 +140,8 @@ def check_scope(
             if target_squad_id is None:
                 return False
             return _match_id(user_squad_id, target_squad_id)
+        if target_contingent_id is not None and user.contingent_id is not None:
+            return _match_id(user.contingent_id, target_contingent_id)
         return True
 
     # Cadet: Strictly own records

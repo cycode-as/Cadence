@@ -349,7 +349,9 @@ def get_parades(
         if status_filter and status_val != status_filter:
             continue
 
-        if user_role_val in ("Cadet", "CADET", "Leader", "CADET_LEADER") and user_squad:
+        if user_role_val in ("Cadet", "CADET", "Leader", "CADET_LEADER"):
+            if not user_squad:
+                return []
             if sheet and sheet.squad_id != user_squad:
                 continue
 
@@ -481,6 +483,11 @@ def submit_squad_attendance(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Cadet ID {item.cadet_id} does not exist",
+            )
+        if not cadet_prof.user or not cadet_prof.user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot mark attendance for an inactive cadet",
             )
 
         # Squad scope: every submitted record must belong to the sheet's squad
@@ -722,7 +729,9 @@ def correct_attendance_record(
         record.remarks = data.remarks
     record.marked_by_id = user.id
     record.marked_at = utc_now()
+    sheet.version += 1
     db.add(record)
+    db.add(sheet)
 
     # Mandatory reason captured in immutable audit trail
     audit = AuditLog(

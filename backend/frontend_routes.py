@@ -29,7 +29,7 @@ from database.models import (
     User,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from frontend.pages.common import ROLE_DASHBOARD_MAP, templates
 from sqlalchemy.orm import Session
 
@@ -62,7 +62,7 @@ from policy.permissions import (
     require_juo_company,
     require_leader_squad,
 )
-from realtime.websocket import manager
+from realtime.websocket import authorize_presence_target, manager
 
 router = APIRouter(tags=["Frontend Pages"])
 
@@ -369,9 +369,14 @@ def _render_page(
 
 def _require_auth_or_redirect(
     request: Request, db: Session, allowed_roles: set[str] | None = None
-) -> tuple[User | None, RedirectResponse | HTMLResponse | None]:
+) -> tuple[User | None, RedirectResponse | HTMLResponse | Response | None]:
     user = _get_optional_user(request, db)
     if user is None:
+        if request.headers.get("hx-request", "").lower() == "true":
+            return None, Response(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                headers={"HX-Redirect": f"/login?next={request.url.path}"},
+            )
         return None, RedirectResponse(url=f"/login?next={request.url.path}", status_code=302)
     role = _role_str(user)
     if allowed_roles and role not in allowed_roles:
@@ -407,7 +412,7 @@ def _compute_dashboard_cards(db: Session, user: User) -> list[dict[str, Any]]:
             if cp
             else []
         )
-        pct = _compute_pct_for_records(recs) if recs else 100.0
+        pct = _compute_pct_for_records(recs) if recs else 0.0
         pending_lv = (
             db.query(LeaveRequest)
             .filter(
@@ -459,7 +464,12 @@ def _compute_dashboard_cards(db: Session, user: User) -> list[dict[str, Any]]:
     if role == "CADET_LEADER":
         _comp_id, sq_id = _resolve_user_org_scope(db, user)
         strength = (
-            db.query(CadetProfile).filter(CadetProfile.squad_id == sq_id).count() if sq_id else 0
+            db.query(CadetProfile)
+            .join(User, CadetProfile.user_id == User.id)
+            .filter(CadetProfile.squad_id == sq_id, User.is_active.is_(True))
+            .count()
+            if sq_id
+            else 0
         )
         draft_sheets = (
             db.query(AttendanceSheet)
@@ -569,7 +579,10 @@ def _compute_dashboard_cards(db: Session, user: User) -> list[dict[str, Any]]:
             leave_app = 0
         else:
             total_cadets = (
-                db.query(CadetProfile).filter(CadetProfile.contingent_id == cont_id).count()
+                db.query(CadetProfile)
+                .join(User, CadetProfile.user_id == User.id)
+                .filter(CadetProfile.contingent_id == cont_id, User.is_active.is_(True))
+                .count()
             )
             sheets_app = (
                 db.query(AttendanceSheet)
@@ -619,7 +632,12 @@ def _compute_dashboard_cards(db: Session, user: User) -> list[dict[str, Any]]:
         ]
 
     # CO
-    total_cadets = db.query(CadetProfile).filter(CadetProfile.unit_id == user.unit_id).count()
+    total_cadets = (
+        db.query(CadetProfile)
+        .join(User, CadetProfile.user_id == User.id)
+        .filter(CadetProfile.unit_id == user.unit_id, User.is_active.is_(True))
+        .count()
+    )
     cont_cnt = db.query(Contingent).filter(Contingent.unit_id == user.unit_id).count()
     escalated = (
         db.query(LeaveRequest)
@@ -787,19 +805,17 @@ def cadet_dashboard(request: Request, db: Session = Depends(get_db)):
         else []
     )
     pct = _compute_pct_for_records(recs) if recs else 0.0
-    next_p = (
-        db.query(Parade)
-        .filter(Parade.unit_id == user.unit_id, Parade.parade_date >= date.today())
-        .order_by(Parade.scheduled_at.asc(), Parade.parade_date.asc())
-        .first()
+    parade_q = db.query(Parade).filter(
+        Parade.unit_id == user.unit_id,
+        Parade.parade_date >= date.today(),
     )
-    if not next_p:
-        next_p = (
-            db.query(Parade)
-            .filter(Parade.unit_id == user.unit_id)
-            .order_by(Parade.scheduled_at.desc())
-            .first()
+    if cp and cp.contingent_id:
+        parade_q = parade_q.filter(Parade.contingent_id == cp.contingent_id)
+    if cp and cp.company_id:
+        parade_q = parade_q.filter(
+            (Parade.company_id.is_(None)) | (Parade.company_id == cp.company_id)
         )
+    next_p = parade_q.order_by(Parade.parade_date.asc(), Parade.scheduled_at.asc()).first()
     trend_labels: list[str] = []
     trend_data: list[float] = []
     for rec in recs[-6:]:
@@ -912,7 +928,12 @@ def leader_dashboard(request: Request, db: Session = Depends(get_db)):
         squad = sq_q.order_by(Squad.name.asc()).first()
     squad_id = squad.id if squad else None
     strength = (
-        db.query(CadetProfile).filter(CadetProfile.squad_id == squad_id).count() if squad_id else 0
+        db.query(CadetProfile)
+        .join(User, CadetProfile.user_id == User.id)
+        .filter(CadetProfile.squad_id == squad_id, User.is_active.is_(True))
+        .count()
+        if squad_id
+        else 0
     )
 
     sheets = (
@@ -995,6 +1016,7 @@ def leader_dashboard(request: Request, db: Session = Depends(get_db)):
                 "strength": strength,
             },
             "absentees_today": absentees_today,
+            "has_records": len(latest_recs) > 0,
             "pending_sheets": pending_sheets,
             "pending_leave": pending_leave,
             "charts": {
@@ -1033,7 +1055,12 @@ def juo_dashboard(request: Request, db: Session = Depends(get_db)):
     comp_id = company.id if company else None
     squads = db.query(Squad).filter(Squad.company_id == comp_id).all() if comp_id else []
     strength = (
-        db.query(CadetProfile).filter(CadetProfile.company_id == comp_id).count() if comp_id else 0
+        db.query(CadetProfile)
+        .join(User, CadetProfile.user_id == User.id)
+        .filter(CadetProfile.company_id == comp_id, User.is_active.is_(True))
+        .count()
+        if comp_id
+        else 0
     )
 
     sheets = (
@@ -1138,10 +1165,12 @@ def ano_dashboard(request: Request, db: Session = Depends(get_db)):
     comps = db.query(Company).filter(Company.contingent_id == cont_id).all() if cont_id else []
     cps = (
         db.query(CadetProfile)
+        .join(User, CadetProfile.user_id == User.id)
         .filter(
             CadetProfile.contingent_id == cont_id
             if cont_id
-            else CadetProfile.unit_id == user.unit_id
+            else CadetProfile.unit_id == user.unit_id,
+            User.is_active.is_(True),
         )
         .all()
     )
@@ -1199,6 +1228,12 @@ def ano_dashboard(request: Request, db: Session = Depends(get_db)):
         )
         .all()
     )
+    today = date.today()
+    lv_on_leave_today = sum(
+        1
+        for x in lv_all
+        if x.status == LeaveStatus.APPROVED and x.from_date <= today <= x.to_date
+    )
     lv_approved = sum(1 for x in lv_all if x.status == LeaveStatus.APPROVED)
     lv_pending = sum(
         1
@@ -1212,6 +1247,16 @@ def ano_dashboard(request: Request, db: Session = Depends(get_db)):
         )
     )
     lv_rejected = sum(1 for x in lv_all if x.status == LeaveStatus.REJECTED)
+
+    comp_att_data = [
+        _compute_pct_for_records(
+            db.query(AttendanceRecord)
+            .join(AttendanceSheet, AttendanceRecord.sheet_id == AttendanceSheet.id)
+            .filter(AttendanceSheet.company_id == c.id)
+            .all()
+        )
+        for c in comps
+    ]
 
     return _render_page(
         request,
@@ -1229,7 +1274,7 @@ def ano_dashboard(request: Request, db: Session = Depends(get_db)):
                 "total": len(cps),
                 "sd": sd_cnt,
                 "sw": sw_cnt,
-                "on_leave": lv_approved,
+                "on_leave": lv_on_leave_today,
             },
             "approvals_pending": approvals_pending,
             "charts": {
@@ -1238,14 +1283,8 @@ def ano_dashboard(request: Request, db: Session = Depends(get_db)):
                     "labels": [c.name for c in comps] or ["Contingent"],
                     "datasets": [
                         {
-                            "label": "Cadets",
-                            "data": [
-                                db.query(CadetProfile)
-                                .filter(CadetProfile.company_id == c.id)
-                                .count()
-                                for c in comps
-                            ]
-                            or [len(cps)],
+                            "label": "Attendance %",
+                            "data": comp_att_data or [0],
                         }
                     ],
                 },
@@ -1268,14 +1307,28 @@ def co_dashboard(request: Request, db: Session = Depends(get_db)):
         return err
     unit = db.query(Unit).filter(Unit.id == user.unit_id).first()
     conts = db.query(Contingent).filter(Contingent.unit_id == user.unit_id).all()
-    total_strength = db.query(CadetProfile).filter(CadetProfile.unit_id == user.unit_id).count()
+    total_strength = (
+        db.query(CadetProfile)
+        .join(User, CadetProfile.user_id == User.id)
+        .filter(CadetProfile.unit_id == user.unit_id, User.is_active.is_(True))
+        .count()
+    )
     all_recs = db.query(AttendanceRecord).filter(AttendanceRecord.unit_id == user.unit_id).all()
     avg_pct = _compute_pct_for_records(all_recs)
 
     comp_rows = []
     for c in conts:
-        ano_u = db.query(User).filter(User.contingent_id == c.id, User.role == Role.ANO).first()
-        c_strength = db.query(CadetProfile).filter(CadetProfile.contingent_id == c.id).count()
+        ano_u = (
+            db.query(User)
+            .filter(User.contingent_id == c.id, User.role == Role.ANO, User.is_active.is_(True))
+            .first()
+        )
+        c_strength = (
+            db.query(CadetProfile)
+            .join(User, CadetProfile.user_id == User.id)
+            .filter(CadetProfile.contingent_id == c.id, User.is_active.is_(True))
+            .count()
+        )
         c_recs = db.query(AttendanceRecord).filter(AttendanceRecord.contingent_id == c.id).all()
         c_pending = (
             db.query(AttendanceSheet)
@@ -1646,7 +1699,9 @@ def leave_detail_or_api(
     role = _role_str(user)
     st_val = leave_resp.status
     allowed_actions: list[str] = []
-    if st_val in {"PENDING_LEADER", "PENDING_JUO"} and role in {"CADET_LEADER", "JUO"}:
+    if st_val == "PENDING_LEADER" and role == "CADET_LEADER":
+        allowed_actions.extend(["FORWARD", "REJECT"])
+    if st_val in {"PENDING_LEADER", "PENDING_JUO"} and role == "JUO":
         allowed_actions.extend(["FORWARD", "REJECT"])
     if st_val in {"PENDING_LEADER", "PENDING_JUO", "PENDING_ANO"} and role == "ANO":
         allowed_actions.extend(["APPROVE", "ESCALATE", "REJECT"])
@@ -1887,7 +1942,13 @@ def task_detail_or_api(
     is_open = task.status in {TaskStatus.TODO.value, TaskStatus.IN_PROGRESS.value}
     can_start = is_assignee and task.status == TaskStatus.TODO.value
     can_submit = is_assignee and is_open
-    can_review = role in {"CADET_LEADER", "JUO", "ANO", "CO"} and is_open
+    has_submission = bool(task.submitted_at or task.submission_text)
+    can_review = (
+        role in {"CADET_LEADER", "JUO", "ANO", "CO"}
+        and is_open
+        and has_submission
+        and str(task.assignee_id or "") != str(user.id)
+    )
 
     return _render_page(
         request,
@@ -2227,12 +2288,24 @@ def admin_audit_page(
                 "table_id": "audit-table",
             },
         )
+    fmt_ist = templates.env.filters.get("format_ist")
+    formatted_items = [
+        {
+            **item,
+            "timestamp": (
+                fmt_ist(item["timestamp"])
+                if fmt_ist and item.get("timestamp")
+                else item.get("timestamp")
+            ),
+        }
+        for item in res["items"]
+    ]
     return _render_page(
         request,
         "admin/audit_log.html",
         db,
         user,
-        extra={"items": res["items"], "next_cursor": res["next_cursor"]},
+        extra={"items": formatted_items, "next_cursor": res["next_cursor"]},
     )
 
 
@@ -2262,6 +2335,8 @@ def err_500_page(request: Request, db: Session = Depends(get_db)):
 @router.get("/fragments/bell", response_class=HTMLResponse)
 def fragment_bell(request: Request, db: Session = Depends(get_db)):
     user = _get_optional_user(request, db)
+    if user and getattr(user, "must_change_password", False):
+        user = None
     return _render_page(request, "components/bell.html", db, user)
 
 
@@ -2406,7 +2481,14 @@ def fragment_notices_list(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/fragments/presence/{entity}/{entity_id}", response_class=HTMLResponse)
 def fragment_presence(request: Request, entity: str, entity_id: str, db: Session = Depends(get_db)):
-    user = _get_optional_user(request, db)
+    user, err = _require_auth_or_redirect(request, db)
+    if err:
+        return err
+    if not authorize_presence_target(db, user, entity, entity_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Unauthorized presence target",
+        )
     viewers = manager.get_viewers(entity, entity_id)
     return _render_page(
         request,

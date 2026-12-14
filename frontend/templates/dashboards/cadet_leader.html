@@ -49,6 +49,8 @@
         </li>
         {% endfor %}
       </ul>
+      {% elif has_records is defined and not has_records %}
+      <p class="text-sm text-[var(--cadence-muted)]">Attendance not yet marked for latest parade.</p>
       {% else %}
       <p class="text-sm text-[var(--cadence-muted)]">100% present in today's squad parade.</p>
       {% endif %}

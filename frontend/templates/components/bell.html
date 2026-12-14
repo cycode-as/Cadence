@@ -2,7 +2,7 @@
   id="bell"
   class="dropdown dropdown-end"
   hx-get="/fragments/bell"
-  hx-trigger="refresh"
+  hx-trigger="refresh, bellUpdated from:body"
   hx-swap="outerHTML"
 >
   {% set unread = bell.unread_notices if bell is defined and bell else 0 %}

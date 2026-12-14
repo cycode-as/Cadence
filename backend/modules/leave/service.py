@@ -146,7 +146,14 @@ def create_leave_request(
     user: User,
     data: LeaveCreateRequest,
 ) -> LeaveResponse:
-    """Submit a new leave request (Cadet or authorized personnel with CadetProfile)."""
+    """Submit a new leave request (Cadet or authorized senior cadet with CadetProfile)."""
+    role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if role_val in {"CO", "ANO"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Commanding Officers and ANOs cannot submit cadet leave applications",
+        )
+
     from_d = data.from_date or data.start_date
     to_d = data.to_date or data.end_date
     if isinstance(from_d, datetime):
@@ -190,6 +197,33 @@ def create_leave_request(
     company_id = squad.company_id
     squad_id = squad.id
     cadet_profile_id = cadet_profile.id
+
+    overlapping = (
+        db.query(LeaveRequest)
+        .filter(
+            LeaveRequest.cadet_id == cadet_profile_id,
+            LeaveRequest.status.in_(
+                [
+                    LeaveStatus.PENDING_LEADER,
+                    LeaveStatus.PENDING_JUO,
+                    LeaveStatus.PENDING_ANO,
+                    LeaveStatus.PENDING_CO,
+                    LeaveStatus.APPROVED,
+                ]
+            ),
+            LeaveRequest.from_date <= to_d,
+            LeaveRequest.to_date >= from_d,
+        )
+        .first()
+    )
+    if overlapping:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Overlapping leave request already exists "
+                f"({overlapping.from_date} to {overlapping.to_date})"
+            ),
+        )
 
     leave = LeaveRequest(
         id=new_uuid(),
@@ -248,7 +282,6 @@ def list_leave_requests(
         raise AuthorizationError("Forbidden: Account has no assigned unit.")
     query = db.query(LeaveRequest).filter(LeaveRequest.unit_id == user.unit_id)
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-
     cadet_prof = _get_cadet_profile_for_user(db, user)
     cadet_prof_id = cadet_prof.id if cadet_prof else user.id
 
@@ -269,7 +302,14 @@ def list_leave_requests(
         query = query.filter(LeaveRequest.contingent_id == user.contingent_id)
 
     if status_filter:
-        query = query.filter(LeaveRequest.status == status_filter)
+        try:
+            validated_status = LeaveStatus(str(status_filter).strip().upper())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Invalid leave status filter '{status_filter}'",
+            ) from exc
+        query = query.filter(LeaveRequest.status == validated_status)
 
     leaves = query.order_by(LeaveRequest.created_at.desc()).all()
     return [map_leave_response(item, db) for item in leaves]
@@ -313,6 +353,18 @@ def get_leave_request(
     return map_leave_response(leave, db)
 
 
+def _forbid_self_leave_action(user: User, leave: LeaveRequest, verb: str) -> None:
+    """Prevent officers/leaders from reviewing, approving, or rejecting their own leave request."""
+    actor_cp = getattr(user, "cadet_profile", None)
+    if (actor_cp and str(leave.cadet_id) == str(actor_cp.id)) or str(leave.cadet_id) == str(
+        user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Forbidden: Cannot {verb} your own leave request",
+        )
+
+
 def review_leave_request(
     db: Session,
     user: User,
@@ -326,6 +378,8 @@ def review_leave_request(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Leave request not found",
         )
+
+    _forbid_self_leave_action(user, leave, "forward")
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
     _, user_squad = _get_assigned_scope_ids(user)
@@ -423,6 +477,7 @@ def approve_leave_request(
         )
 
     _enforce_leave_scope(db, user, leave)
+    _forbid_self_leave_action(user, leave, "approve")
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
     if leave.status == LeaveStatus.PENDING_CO and user_role_val != "CO":
@@ -512,6 +567,8 @@ def approve_leave_request(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Attendance sheet scope does not match cadet squad hierarchy",
                 )
+            if sheet.status in (SheetStatus.ANO_APPROVED, SheetStatus.LOCKED):
+                continue
         else:
             sheet = AttendanceSheet(
                 id=new_uuid(),
@@ -600,6 +657,7 @@ def reject_leave_request(
         )
 
     _enforce_leave_scope(db, user, leave)
+    _forbid_self_leave_action(user, leave, "reject")
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
     _, user_squad = _get_assigned_scope_ids(user)
@@ -610,6 +668,20 @@ def reject_leave_request(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Leaders may only reject leave requests for cadets in their squad",
+        )
+
+    if user_role_val in ("Leader", "CADET_LEADER") and leave.status != LeaveStatus.PENDING_LEADER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Leaders may only reject leave requests in PENDING_LEADER status",
+        )
+    if user_role_val == "JUO" and leave.status not in (
+        LeaveStatus.PENDING_LEADER,
+        LeaveStatus.PENDING_JUO,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: JUO may not reject leave requests escalated beyond JUO",
         )
 
     if leave.status == LeaveStatus.PENDING_CO and user_role_val != "CO":

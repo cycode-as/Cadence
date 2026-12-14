@@ -113,6 +113,21 @@ def _enforce_task_scope(db: Session, user: User, task: Task) -> None:
     role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
     if role_val == "ANO":
         require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+    elif role_val == "JUO":
+        require_juo_company(user, "Forbidden: JUO account has no assigned company.")
+    elif role_val in ("Leader", "CADET_LEADER"):
+        require_leader_squad(user, "Forbidden: Leader account has no assigned squad.")
+
+    if (
+        role_val in ("Leader", "CADET_LEADER", "JUO")
+        and not task.squad_id
+        and not task.assignee_id
+        and str(task.created_by_id or "") != str(user.id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Task is outside your assigned scope",
+        )
 
     target_unit_id = task.unit_id
     target_contingent_id = task.contingent_id
@@ -136,8 +151,9 @@ def _enforce_task_scope(db: Session, user: User, task: Task) -> None:
         assignee = db.query(User).filter(User.id == str(task.assignee_id)).first()
         if assignee:
             cp = getattr(assignee, "cadet_profile", None)
-            target_company_id = cp.company_id if cp else None
-            target_squad_id = cp.squad_id if cp else None
+            ass_company, ass_squad = _get_assigned_scope_ids(assignee)
+            target_company_id = ass_company
+            target_squad_id = ass_squad
             if not target_contingent_id:
                 target_contingent_id = (cp.contingent_id if cp else None) or assignee.contingent_id
 
@@ -461,14 +477,21 @@ def update_task_progress(
             detail="Task not found",
         )
 
-    _enforce_task_scope(db, user, task)
-
     prev_state = task.status
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
     user_squad = _get_user_squad_id(user)
 
     if user_role_val in ("Cadet", "CADET"):
-        if task.assignee_id != user.id and task.squad_id != user_squad:
+        if user.unit_id and task.unit_id != user.unit_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Task belongs to another unit",
+            )
+        is_individual = task.assignee_id == user.id
+        is_squad_wide = (
+            task.assignee_id is None and bool(user_squad) and task.squad_id == user_squad
+        )
+        if not (is_individual or is_squad_wide):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Cannot update task you are not assigned to",
@@ -481,22 +504,7 @@ def update_task_progress(
                 detail="Cadets may only update status to IN_PROGRESS",
             )
     else:
-        if user_role_val in ("Leader", "CADET_LEADER"):
-            user_squad = require_leader_squad(
-                user, "Forbidden: Leader account has no assigned squad."
-            )
-            if not task.squad_id and not task.assignee_id and task.created_by_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Forbidden: Outside your authorized scope",
-                )
-        elif user_role_val == "JUO":
-            require_juo_company(user, "Forbidden: JUO account has no assigned company.")
-            if not task.squad_id and not task.assignee_id and task.created_by_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Forbidden: Outside your authorized scope",
-                )
+        _enforce_task_scope(db, user, task)
         if data.title is not None:
             task.title = data.title
         if data.description is not None:
@@ -557,7 +565,11 @@ def submit_task_work(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Task belongs to another unit",
             )
-        if task.assignee_id != user.id and task.squad_id != user_squad:
+        is_individual = task.assignee_id == user.id
+        is_squad_wide = (
+            task.assignee_id is None and bool(user_squad) and task.squad_id == user_squad
+        )
+        if not (is_individual or is_squad_wide):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Only assigned cadet may submit task work",
@@ -614,7 +626,21 @@ def review_task_submission(
             detail="Task not found",
         )
 
+    if task.assignee_id and str(task.assignee_id) == str(user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Cannot review your own task submission",
+        )
+
+    user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    user_squad = _get_user_squad_id(user)
     _enforce_task_scope(db, user, task)
+
+    if task.status in (TaskStatus.DONE.value, TaskStatus.CANCELLED.value):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot review task already in final status {task.status}",
+        )
 
     if not task.submitted_at and not task.submission_text:
         raise HTTPException(
@@ -634,9 +660,6 @@ def review_task_submission(
             detail="Review status must resolve to DONE, TODO (rejected for rework), or CANCELLED",
         )
 
-    user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    user_squad = _get_user_squad_id(user)
-
     if (
         user_role_val in ("Leader", "CADET_LEADER")
         and task.squad_id
@@ -650,8 +673,9 @@ def review_task_submission(
     prev_state = task.status
     task.status = normalized_target
     if raw_upper == "REJECTED" or normalized_target == TaskStatus.TODO.value:
-        # Clear submitted_at on rejection/rework so cadet can revise and re-submit
+        # Clear submitted_at and submission_text on rework so cadet must resubmit cleanly
         task.submitted_at = None
+        task.submission_text = None
     task.updated_at = utc_now()
     db.add(task)
 

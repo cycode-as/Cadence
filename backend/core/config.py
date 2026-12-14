@@ -19,6 +19,16 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
 
+    # CORS (comma-separated explicit origins; never wildcard with credentials)
+    cors_origins: str = (
+        "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
+    )
+
+    def get_cors_origins(self) -> list[str]:
+        """Return explicit trusted CORS origins configured via environment."""
+        origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        return [origin for origin in origins if origin != "*"]
+
     # Database
     database_url: str = "sqlite:///./cadence.db"
 

@@ -9,6 +9,7 @@ from database.models import (
     AttendanceSheet,
     AttendanceStatus,
     CadetProfile,
+    Company,
     LeaveRequest,
     LeaveStatus,
     Parade,
@@ -116,6 +117,20 @@ def _attendance_record_query(
     return query, clean_level
 
 
+def _filter_parades_for_company(
+    parade_q,
+    db: Session,
+    company_id: str,
+    fallback_contingent_id: str | None = None,
+):
+    """Restrict parade count to a company and unit/contingent parades within its contingent."""
+    comp = db.query(Company).filter(Company.id == str(company_id)).first()
+    cont_id = comp.contingent_id if comp else fallback_contingent_id
+    if cont_id:
+        parade_q = parade_q.filter(Parade.contingent_id == cont_id)
+    return parade_q.filter((Parade.company_id == company_id) | (Parade.company_id.is_(None)))
+
+
 def get_attendance_summary(
     db: Session,
     user: User,
@@ -133,7 +148,11 @@ def get_attendance_summary(
 
     records = query.all()
     total = len(records)
-    present = sum(1 for r in records if r.status in (AttendanceStatus.PRESENT, "PRESENT"))
+    present = sum(
+        1
+        for r in records
+        if r.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE, "PRESENT", "LATE")
+    )
     absent = sum(1 for r in records if r.status in (AttendanceStatus.ABSENT, "ABSENT"))
     on_leave = sum(1 for r in records if r.status in (AttendanceStatus.LEAVE, "LEAVE", "ON_LEAVE"))
     rate = round((present / total * 100.0), 2) if total > 0 else 0.0
@@ -141,8 +160,16 @@ def get_attendance_summary(
     parade_q = db.query(func.count(Parade.id)).filter(Parade.unit_id == user.unit_id)
     if user_role_val == "ANO":
         parade_q = parade_q.filter(Parade.contingent_id == user.contingent_id)
+    elif user_role_val == "JUO" and user_company:
+        parade_q = _filter_parades_for_company(
+            parade_q, db, user_company, fallback_contingent_id=user.contingent_id
+        )
     elif clean_level == "contingent" and user.contingent_id:
         parade_q = parade_q.filter(Parade.contingent_id == user.contingent_id)
+    elif clean_level == "company" and user_company:
+        parade_q = _filter_parades_for_company(
+            parade_q, db, user_company, fallback_contingent_id=user.contingent_id
+        )
     if from_date:
         parade_q = parade_q.filter(Parade.parade_date >= from_date)
     if to_date:
@@ -180,7 +207,9 @@ def get_attendance_summary(
             squad_records = sr_q.all()
             s_total = len(squad_records)
             s_present = sum(
-                1 for r in squad_records if r.status in (AttendanceStatus.PRESENT, "PRESENT")
+                1
+                for r in squad_records
+                if r.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE, "PRESENT", "LATE")
             )
             s_absent = sum(
                 1 for r in squad_records if r.status in (AttendanceStatus.ABSENT, "ABSENT")
@@ -300,7 +329,7 @@ def get_participation_report(db: Session, user: User) -> ParticipationReportResp
     query = (
         db.query(CadetProfile)
         .join(User, CadetProfile.user_id == User.id)
-        .filter(CadetProfile.unit_id == user.unit_id)
+        .filter(CadetProfile.unit_id == user.unit_id, User.is_active.is_(True))
     )
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
@@ -328,8 +357,8 @@ def get_participation_report(db: Session, user: User) -> ParticipationReportResp
     if user_role_val == "ANO":
         parade_count_q = parade_count_q.filter(Parade.contingent_id == user.contingent_id)
     elif user_role_val == "JUO":
-        parade_count_q = parade_count_q.filter(
-            (Parade.company_id.is_(None)) | (Parade.company_id == user_company)
+        parade_count_q = _filter_parades_for_company(
+            parade_count_q, db, user_company, fallback_contingent_id=user.contingent_id
         )
     total_unit_parades = parade_count_q.scalar() or 0
 
