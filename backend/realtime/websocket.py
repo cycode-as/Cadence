@@ -7,11 +7,11 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-from core.security import TOKEN_TYPE_ACCESS, decode_token
+from database.models import User
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.orm import Session
 
-from database.models import User
+from core.security import TOKEN_TYPE_ACCESS, decode_token
 from database.session import get_db
 
 router = APIRouter(tags=["Realtime"])
@@ -42,9 +42,14 @@ class ConnectionManager:
             rooms_to_join.append(f"contingent_{user.contingent_id}")
         cadet_prof = getattr(user, "cadet_profile", None)
         company_id = getattr(cadet_prof, "company_id", None)
+        squad_id = getattr(cadet_prof, "squad_id", getattr(user, "squad_id", None))
+        from policy.permissions import _get_assigned_scope_ids
+
+        ra_comp, ra_squad = _get_assigned_scope_ids(user)
+        company_id = ra_comp or company_id
+        squad_id = ra_squad or squad_id
         if company_id:
             rooms_to_join.append(f"company_{company_id}")
-        squad_id = getattr(cadet_prof, "squad_id", getattr(user, "squad_id", None))
         if squad_id:
             rooms_to_join.append(f"squad_{squad_id}")
 

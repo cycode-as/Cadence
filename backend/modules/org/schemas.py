@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Any
 
+from database.models.enums import ExamLevel, Rank, Role
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from database.models.enums import ExamLevel, Rank, Role
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _normalize_optional_id(val: str | None) -> str | None:
+    if val is None:
+        return None
+    cleaned = val.strip()
+    return cleaned or None
 
 
 class OrgNodeCreateRequest(BaseModel):
@@ -44,6 +53,74 @@ class RankUpdateRequest(BaseModel):
 class RoleUpdateRequest(BaseModel):
     role: Role
     scope_id: str | None = None
+
+
+class UserCreateRequest(BaseModel):
+    """Payload for CO/ANO user account provisioning."""
+
+    full_name: str = Field(min_length=2, max_length=150)
+    email: str = Field(min_length=3, max_length=255)
+    phone: str | None = Field(default=None, max_length=32)
+    role: Role
+    contingent_id: str | None = None
+    company_id: str | None = None
+    squad_id: str | None = None
+    cadet_no: str | None = Field(default=None, max_length=32)
+    rank: Rank | None = None
+    division: str | None = Field(default="SD", max_length=16)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Full name must be at least 2 characters")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_syntax(cls, v: str) -> str:
+        clean = v.strip().lower()
+        if not _EMAIL_RE.match(clean):
+            raise ValueError("Invalid email address format")
+        return clean
+
+    @field_validator("phone", "contingent_id", "company_id", "squad_id", "division")
+    @classmethod
+    def normalize_optional_strings(cls, v: str | None) -> str | None:
+        return _normalize_optional_id(v)
+
+    @field_validator("cadet_no")
+    @classmethod
+    def validate_cadet_no(cls, v: str | None) -> str | None:
+        cleaned = _normalize_optional_id(v)
+        if cleaned is not None and len(cleaned) < 3:
+            raise ValueError("Cadet number must be at least 3 characters")
+        return cleaned
+
+
+class UserAccountSummary(BaseModel):
+    id: str
+    full_name: str
+    email: str
+    phone: str | None = None
+    role: str
+    scope_type: str
+    scope_id: str
+    scope_name: str
+    unit_id: str
+    contingent_id: str | None = None
+    company_id: str | None = None
+    squad_id: str | None = None
+    is_active: bool
+    must_change_password: bool
+    mfa_enabled: bool
+    created_at: datetime | None = None
+
+
+class UserProvisionResponse(BaseModel):
+    user: UserAccountSummary
+    temporary_password: str
 
 
 class CadetMoveRequest(BaseModel):

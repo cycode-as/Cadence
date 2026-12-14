@@ -27,6 +27,12 @@ from modules.reports.schemas import (
     ParticipationReportResponse,
     SquadAttendanceStat,
 )
+from policy.permissions import (
+    _get_assigned_scope_ids,
+    require_ano_contingent,
+    require_juo_company,
+    require_leader_squad,
+)
 
 VALID_REPORT_LEVELS = {"battalion", "contingent", "company", "squad"}
 
@@ -51,15 +57,13 @@ def _validate_report_filters(
 
 
 def _get_user_squad_id(user: User) -> str | None:
-    if hasattr(user, "cadet_profile") and user.cadet_profile:
-        return user.cadet_profile.squad_id
-    return getattr(user, "squad_id", None)
+    _, squad_id = _get_assigned_scope_ids(user)
+    return squad_id
 
 
 def _get_user_company_id(user: User) -> str | None:
-    if hasattr(user, "cadet_profile") and user.cadet_profile:
-        return user.cadet_profile.company_id
-    return getattr(user, "company_id", None)
+    company_id, _ = _get_assigned_scope_ids(user)
+    return company_id
 
 
 def _attendance_record_query(
@@ -84,11 +88,18 @@ def _attendance_record_query(
     if user_role_val in ("Cadet", "CADET"):
         cadet_prof_id = user.cadet_profile.id if getattr(user, "cadet_profile", None) else user.id
         query = query.filter(AttendanceRecord.cadet_id.in_([user.id, cadet_prof_id]))
-    elif user_role_val in ("Leader", "CADET_LEADER") and user_squad:
+    elif user_role_val in ("Leader", "CADET_LEADER"):
+        user_squad = require_leader_squad(
+            user, "Forbidden: Leader account has no assigned squad."
+        )
         query = query.filter(AttendanceSheet.squad_id == user_squad)
-    elif user_role_val == "JUO" and user_company:
+    elif user_role_val == "JUO":
+        user_company = require_juo_company(
+            user, "Forbidden: JUO account has no assigned company."
+        )
         query = query.filter(AttendanceSheet.company_id == user_company)
-    elif user_role_val == "ANO" and user.contingent_id:
+    elif user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
         query = query.filter(AttendanceSheet.contingent_id == user.contingent_id)
 
     if clean_level == "squad" and user_squad:
@@ -128,7 +139,7 @@ def get_attendance_summary(
     rate = round((present / total * 100.0), 2) if total > 0 else 0.0
 
     parade_q = db.query(func.count(Parade.id)).filter(Parade.unit_id == user.unit_id)
-    if user_role_val == "ANO" and user.contingent_id:
+    if user_role_val == "ANO":
         parade_q = parade_q.filter(Parade.contingent_id == user.contingent_id)
     elif clean_level == "contingent" and user.contingent_id:
         parade_q = parade_q.filter(Parade.contingent_id == user.contingent_id)
@@ -145,7 +156,7 @@ def get_attendance_summary(
             squads_q = squads_q.filter(Squad.id == user_squad)
         elif user_role_val == "JUO" and user_company:
             squads_q = squads_q.filter(Squad.company_id == user_company)
-        elif user_role_val == "ANO" and user.contingent_id:
+        elif user_role_val == "ANO":
             squads_q = squads_q.filter(Squad.contingent_id == user.contingent_id)
 
         if clean_level == "squad" and user_squad:
@@ -222,11 +233,18 @@ def get_leave_summary(
     if user_role_val in ("Cadet", "CADET"):
         cadet_prof_id = user.cadet_profile.id if getattr(user, "cadet_profile", None) else user.id
         query = query.filter(LeaveRequest.cadet_id.in_([user.id, cadet_prof_id]))
-    elif user_role_val in ("Leader", "CADET_LEADER") and user_squad:
+    elif user_role_val in ("Leader", "CADET_LEADER"):
+        user_squad = require_leader_squad(
+            user, "Forbidden: Leader account has no assigned squad."
+        )
         query = query.filter(LeaveRequest.squad_id == user_squad)
-    elif user_role_val == "JUO" and user_company:
+    elif user_role_val == "JUO":
+        user_company = require_juo_company(
+            user, "Forbidden: JUO account has no assigned company."
+        )
         query = query.filter(LeaveRequest.company_id == user_company)
-    elif user_role_val == "ANO" and user.contingent_id:
+    elif user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
         query = query.filter(LeaveRequest.contingent_id == user.contingent_id)
 
     if clean_level == "squad" and user_squad:
@@ -291,13 +309,29 @@ def get_participation_report(db: Session, user: User) -> ParticipationReportResp
     if user_role_val in ("Cadet", "CADET"):
         cadet_prof_id = user.cadet_profile.id if getattr(user, "cadet_profile", None) else user.id
         query = query.filter(CadetProfile.id == cadet_prof_id)
-    elif user_role_val in ("Leader", "CADET_LEADER") and user_squad:
+    elif user_role_val in ("Leader", "CADET_LEADER"):
+        user_squad = require_leader_squad(
+            user, "Forbidden: Leader account has no assigned squad."
+        )
         query = query.filter(CadetProfile.squad_id == user_squad)
+    elif user_role_val == "JUO":
+        user_company = require_juo_company(
+            user, "Forbidden: JUO account has no assigned company."
+        )
+        query = query.filter(CadetProfile.company_id == user_company)
+    elif user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+        query = query.filter(CadetProfile.contingent_id == user.contingent_id)
 
     cadet_profiles = query.all()
-    total_unit_parades = (
-        db.query(func.count(Parade.id)).filter(Parade.unit_id == user.unit_id).scalar() or 0
-    )
+    parade_count_q = db.query(func.count(Parade.id)).filter(Parade.unit_id == user.unit_id)
+    if user_role_val == "ANO":
+        parade_count_q = parade_count_q.filter(Parade.contingent_id == user.contingent_id)
+    elif user_role_val == "JUO":
+        parade_count_q = parade_count_q.filter(
+            (Parade.company_id.is_(None)) | (Parade.company_id == user_company)
+        )
+    total_unit_parades = parade_count_q.scalar() or 0
 
     items = []
     for cp in cadet_profiles:

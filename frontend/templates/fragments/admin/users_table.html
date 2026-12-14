@@ -1,0 +1,54 @@
+<div
+  id="users-table-container"
+  hx-get="/fragments/admin/users"
+  hx-trigger="usersUpdated from:body"
+  hx-swap="outerHTML"
+>
+  {% if accounts and accounts | length > 0 %}
+  <div class="overflow-x-auto border border-[var(--cadence-border)] rounded-lg">
+    <table class="table table-zebra table-sm w-full">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Role</th>
+          <th>Assigned Scope</th>
+          <th>Password</th>
+          <th>MFA</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for acc in accounts %}
+        <tr>
+          <td class="font-medium">{{ acc.full_name }}</td>
+          <td class="font-mono text-xs">{{ acc.email }}</td>
+          <td><span class="badge badge-xs badge-outline">{{ acc.role }}</span></td>
+          <td class="text-xs">
+            <span class="font-semibold">{{ acc.scope_type }}</span>: {{ acc.scope_name }}
+          </td>
+          <td>
+            {% if acc.must_change_password %}
+            <span class="badge badge-xs badge-warning">Temp Password Pending</span>
+            {% else %}
+            <span class="badge badge-xs badge-success badge-outline">Active</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if acc.mfa_enabled %}
+            <span class="badge badge-xs badge-success">Enabled</span>
+            {% elif acc.role in ['CO', 'ANO'] %}
+            <span class="badge badge-xs badge-warning badge-outline">Required on Login</span>
+            {% else %}
+            <span class="badge badge-xs badge-ghost">Optional</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {% from 'components/empty_state.html' import render_empty_state %}
+  {{ render_empty_state('No user accounts found in your scope') }}
+  {% endif %}
+</div>

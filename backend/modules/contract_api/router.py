@@ -41,12 +41,14 @@ from modules.attendance.schemas import (
     ReviewAttendanceRequest,
 )
 from modules.attendance.service import (
+    _enforce_sheet_scope,
     _find_sheet_and_parade,
     approve_attendance,
     correct_attendance_record,
     create_parade,
     get_parades,
     lock_attendance,
+    parse_attendance_status,
     review_attendance,
 )
 from modules.leave.schemas import (
@@ -56,6 +58,7 @@ from modules.leave.schemas import (
     LeaveReviewRequest,
 )
 from modules.leave.service import (
+    _enforce_leave_scope,
     approve_leave_request,
     create_leave_request,
     get_leave_request,
@@ -70,7 +73,15 @@ from modules.reports.service import (
     get_attendance_summary,
     get_leave_summary,
 )
-from policy.permissions import enforce_scope
+from policy.permissions import (
+    AuthorizationError,
+    enforce_scope,
+    require_ano_contingent,
+    require_juo_company,
+    require_leader_squad,
+    resolve_company_scope,
+    resolve_squad_scope,
+)
 from realtime.websocket import publish
 
 router = APIRouter(prefix="/api", tags=["Contract API"])
@@ -131,13 +142,7 @@ def _sheet_timeline(sheet: AttendanceSheet) -> list[dict[str, Any]]:
 def build_sheet_view_model(db: Session, user: User, sheet_id: str) -> dict[str, Any]:
     """Build complete AttendanceSheet view model (records + timeline + allowed_actions)."""
     parade, sheet = _find_sheet_and_parade(db, sheet_id)
-    enforce_scope(
-        user,
-        target_unit_id=sheet.unit_id,
-        target_contingent_id=sheet.contingent_id,
-        target_company_id=sheet.company_id,
-        target_squad_id=sheet.squad_id,
-    )
+    _enforce_sheet_scope(db, user, parade, sheet)
     existing = {
         rec.cadet_id: rec
         for rec in db.query(AttendanceRecord).filter(AttendanceRecord.sheet_id == sheet.id).all()
@@ -217,13 +222,7 @@ def _upsert_draft_records_from_form(
         if key.startswith("status_"):
             uid = key[len("status_") :]
             remark = str(form_data.get(f"remark_{uid}", "") or "").strip() or None
-            raw_status = str(val).strip().upper()
-            if raw_status == "ON_LEAVE":
-                raw_status = "LEAVE"
-            try:
-                st_enum = AttendanceStatus(raw_status)
-            except ValueError:
-                st_enum = AttendanceStatus.PRESENT
+            st_enum = parse_attendance_status(val)
             entries.append({"cadet_id": uid, "status": st_enum, "remarks": remark})
     return entries
 
@@ -317,13 +316,7 @@ async def api_save_sheet_records(
     db: Session = Depends(get_db),
 ):
     parade, sheet = _find_sheet_and_parade(db, sheet_id)
-    enforce_scope(
-        current_user,
-        target_unit_id=sheet.unit_id,
-        target_contingent_id=sheet.contingent_id,
-        target_company_id=sheet.company_id,
-        target_squad_id=sheet.squad_id,
-    )
+    _enforce_sheet_scope(db, current_user, parade, sheet)
     if sheet.status != SheetStatus.DRAFT:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -346,11 +339,16 @@ async def api_save_sheet_records(
             .first()
         )
         if not cp:
-            continue
-        raw_st = str(rec_item.get("status", "PRESENT")).upper()
-        if raw_st == "ON_LEAVE":
-            raw_st = "LEAVE"
-        st_enum = AttendanceStatus(raw_st)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cadet ID {uid} does not exist",
+            )
+        if str(cp.squad_id) != str(sheet.squad_id) or str(cp.unit_id) != str(sheet.unit_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cadet does not belong to this sheet's squad",
+            )
+        st_enum = parse_attendance_status(rec_item.get("status", "PRESENT"))
         remarks = rec_item.get("remarks")
         existing = (
             db.query(AttendanceRecord)
@@ -382,7 +380,13 @@ async def api_save_sheet_records(
         return templates.TemplateResponse(
             request=request,
             name="fragments/attendance/sheet_body.html",
-            context={"request": request, "entity_id": sheet.id, "records": vm["records"]},
+            context={
+                "request": request,
+                "entity_id": sheet.id,
+                "records": vm["records"],
+                "allowed_actions": vm["allowed_actions"],
+                "saved_message": "Draft attendance saved.",
+            },
         )
     return vm
 
@@ -395,6 +399,7 @@ async def api_submit_sheet(
     db: Session = Depends(get_db),
 ):
     parade, sheet = _find_sheet_and_parade(db, sheet_id)
+    _enforce_sheet_scope(db, current_user, parade, sheet)
     if sheet.status != SheetStatus.DRAFT:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -423,17 +428,21 @@ async def api_submit_sheet(
                 .first()
             )
             if not cp:
-                continue
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Cadet ID {uid} does not exist",
+                )
+            if str(cp.squad_id) != str(sheet.squad_id) or str(cp.unit_id) != str(sheet.unit_id):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cadet does not belong to this sheet's squad",
+                )
             existing = (
                 db.query(AttendanceRecord)
                 .filter(AttendanceRecord.sheet_id == sheet.id, AttendanceRecord.cadet_id == cp.id)
                 .first()
             )
-            st_enum = (
-                item["status"]
-                if isinstance(item["status"], AttendanceStatus)
-                else AttendanceStatus(str(item["status"]).upper())
-            )
+            st_enum = parse_attendance_status(item.get("status"))
             if existing:
                 existing.status = st_enum
                 existing.remarks = item.get("remarks")
@@ -517,6 +526,7 @@ async def api_approve_sheet(
     db: Session = Depends(get_db),
 ):
     parade, sheet = _find_sheet_and_parade(db, sheet_id)
+    _enforce_sheet_scope(db, current_user, parade, sheet)
     if sheet.status == SheetStatus.SUBMITTED:
         # Allow ANO direct sign-off if JUO review hasn't run separately
         sheet.status = SheetStatus.JUO_REVIEWED
@@ -548,13 +558,7 @@ async def api_return_sheet(
     db: Session = Depends(get_db),
 ):
     parade, sheet = _find_sheet_and_parade(db, sheet_id)
-    enforce_scope(
-        current_user,
-        target_unit_id=sheet.unit_id,
-        target_contingent_id=sheet.contingent_id,
-        target_company_id=sheet.company_id,
-        target_squad_id=sheet.squad_id,
-    )
+    _enforce_sheet_scope(db, current_user, parade, sheet)
     if sheet.status not in (SheetStatus.SUBMITTED, SheetStatus.JUO_REVIEWED):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -653,16 +657,22 @@ async def api_create_leave(
     db: Session = Depends(get_db),
 ):
     ct = request.headers.get("content-type", "").lower()
-    if "application/json" in ct:
-        body = await request.json()
-        payload = LeaveCreateRequest.model_validate(body)
-    else:
-        form = dict(await request.form())
-        payload = LeaveCreateRequest(
-            from_date=str(form.get("from_date") or form.get("start_date") or ""),
-            to_date=str(form.get("to_date") or form.get("end_date") or ""),
-            reason=str(form.get("reason") or ""),
-        )
+    try:
+        if "application/json" in ct:
+            body = await request.json()
+            payload = LeaveCreateRequest.model_validate(body)
+        else:
+            form = dict(await request.form())
+            payload = LeaveCreateRequest(
+                from_date=str(form.get("from_date") or form.get("start_date") or ""),
+                to_date=str(form.get("to_date") or form.get("end_date") or ""),
+                reason=str(form.get("reason") or ""),
+            )
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     created = create_leave_request(db, current_user, payload)
     await publish(
@@ -760,17 +770,28 @@ async def api_reject_leave(
     if "application/json" in ct:
         try:
             body = await request.json()
-            reason_text = str(body.get("reason") or reason_text)
+            if isinstance(body, dict):
+                raw_reason = body.get("rejection_reason") or body.get("reason")
+                if raw_reason is not None:
+                    reason_text = str(raw_reason)
         except Exception:
             pass
     else:
         try:
             form = dict(await request.form())
-            if form.get("reason"):
-                reason_text = str(form.get("reason"))
+            raw_reason = form.get("rejection_reason") or form.get("reason")
+            if raw_reason is not None and str(raw_reason).strip():
+                reason_text = str(raw_reason)
         except Exception:
             pass
-    res = reject_leave_request(db, current_user, leave_id, LeaveRejectRequest(reason=reason_text))
+    try:
+        reject_payload = LeaveRejectRequest(rejection_reason=reason_text)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.errors(),
+        ) from exc
+    res = reject_leave_request(db, current_user, leave_id, reject_payload)
     await publish(
         event="leave.updated",
         scope_type="UNIT",
@@ -787,19 +808,44 @@ async def api_reject_leave(
 
 
 @router.post("/leave/{leave_id}/escalate")
-def api_escalate_leave(
+async def api_escalate_leave(
     leave_id: str,
+    request: Request,
     current_user: User = Depends(require_roles(Role.ANO)),
     db: Session = Depends(get_db),
 ):
     leave = db.query(LeaveRequest).filter(LeaveRequest.id == leave_id).first()
     if not leave:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leave not found")
-    enforce_scope(
-        current_user, target_unit_id=leave.unit_id, target_contingent_id=leave.contingent_id
-    )
+    _enforce_leave_scope(db, current_user, leave)
+    if leave.status not in (
+        LeaveStatus.PENDING_LEADER,
+        LeaveStatus.PENDING_JUO,
+        LeaveStatus.PENDING_ANO,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot escalate leave request in status {leave.status.value}",
+        )
+    esc_reason = "Escalated to Commanding Officer"
+    ct = request.headers.get("content-type", "").lower()
+    if "application/json" in ct:
+        try:
+            body = await request.json()
+            if isinstance(body, dict) and str(body.get("reason") or "").strip():
+                esc_reason = str(body.get("reason")).strip()
+        except Exception:
+            pass
+    elif ct:
+        try:
+            form = dict(await request.form())
+            if str(form.get("reason") or "").strip():
+                esc_reason = str(form.get("reason")).strip()
+        except Exception:
+            pass
     prev = leave.status.value if hasattr(leave.status, "value") else str(leave.status)
     leave.status = LeaveStatus.PENDING_CO
+    leave.version += 1
     db.add(leave)
     db.add(
         ApprovalStep(
@@ -811,10 +857,36 @@ def api_escalate_leave(
             action="ESCALATED_TO_CO",
             from_status=LeaveStatus(prev),
             to_status=LeaveStatus.PENDING_CO,
-            remarks="Escalated to Commanding Officer",
+            remarks=esc_reason,
+        )
+    )
+    db.add(
+        AuditLog(
+            id=new_uuid(),
+            unit_id=leave.unit_id,
+            contingent_id=leave.contingent_id,
+            actor_id=current_user.id,
+            action="LEAVE_ESCALATED",
+            entity_type="LeaveRequest",
+            entity_id=leave.id,
+            before_data={"status": prev},
+            after_data={"status": LeaveStatus.PENDING_CO.value},
+            reason=esc_reason,
         )
     )
     db.commit()
+    await publish(
+        event="leave.updated",
+        scope_type="UNIT",
+        scope_id=leave.unit_id or "",
+        entity="leave_request",
+        entity_id=leave.id,
+        actor_id=current_user.id,
+    )
+    if _is_htmx(request):
+        resp = Response(status_code=200)
+        resp.headers["HX-Redirect"] = f"/leave/{leave_id}"
+        return resp
     return get_leave_request(db, current_user, leave_id)
 
 
@@ -829,7 +901,10 @@ async def api_cancel_leave(
     if not leave:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leave not found")
     cp = getattr(current_user, "cadet_profile", None)
-    if not cp or leave.cadet_id != cp.id:
+    is_owner = (cp is not None and str(leave.cadet_id) == str(cp.id)) or (
+        str(leave.cadet_id) == str(current_user.id)
+    )
+    if not is_owner:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Only applicant can cancel"
         )
@@ -844,6 +919,7 @@ async def api_cancel_leave(
         )
     prev = leave.status
     leave.status = LeaveStatus.CANCELLED
+    leave.version += 1
     db.add(leave)
     db.add(
         ApprovalStep(
@@ -855,10 +931,32 @@ async def api_cancel_leave(
             action="CANCELLED",
             from_status=prev,
             to_status=LeaveStatus.CANCELLED,
-            remarks="Cancelled by cadet",
+            remarks="Cancelled by applicant",
+        )
+    )
+    db.add(
+        AuditLog(
+            id=new_uuid(),
+            unit_id=leave.unit_id,
+            contingent_id=leave.contingent_id,
+            actor_id=current_user.id,
+            action="LEAVE_CANCELLED",
+            entity_type="LeaveRequest",
+            entity_id=leave.id,
+            before_data={"status": prev.value},
+            after_data={"status": LeaveStatus.CANCELLED.value},
+            reason="Cancelled by applicant",
         )
     )
     db.commit()
+    await publish(
+        event="leave.updated",
+        scope_type="UNIT",
+        scope_id=leave.unit_id or "",
+        entity="leave_request",
+        entity_id=leave.id,
+        actor_id=current_user.id,
+    )
     if _is_htmx(request):
         resp = Response(status_code=200)
         resp.headers["HX-Redirect"] = "/leave"
@@ -886,28 +984,34 @@ async def api_create_notice(
     db: Session = Depends(get_db),
 ):
     ct = request.headers.get("content-type", "").lower()
-    if "application/json" in ct:
-        body = await request.json()
-        payload = NoticeCreateRequest.model_validate(body)
-    else:
-        form = dict(await request.form())
-        raw_scope = str(form.get("scope") or "BATTALION").strip().upper()
-        scope_type = ScopeType.BATTALION
-        scope_id = current_user.unit_id
-        if ":" in raw_scope:
-            st_part, id_part = raw_scope.split(":", 1)
-            scope_type = ScopeType(st_part)
-            scope_id = id_part
-        elif raw_scope in {"BATTALION", "CONTINGENT", "COMPANY", "SQUAD"}:
-            scope_type = ScopeType(raw_scope)
-            scope_id = None
-        payload = NoticeCreateRequest(
-            title=str(form.get("title") or ""),
-            content=str(form.get("content") or form.get("body") or ""),
-            target_scope_type=scope_type,
-            target_scope_id=scope_id,
-            is_public=str(form.get("is_public", "")).lower() in {"1", "true", "on", "yes"},
-        )
+    try:
+        if "application/json" in ct:
+            body = await request.json()
+            payload = NoticeCreateRequest.model_validate(body)
+        else:
+            form = dict(await request.form())
+            raw_scope = str(form.get("scope") or "BATTALION").strip().upper()
+            scope_type = ScopeType.BATTALION
+            scope_id = current_user.unit_id
+            if ":" in raw_scope:
+                st_part, id_part = raw_scope.split(":", 1)
+                scope_type = ScopeType(st_part)
+                scope_id = id_part
+            elif raw_scope in {"BATTALION", "CONTINGENT", "COMPANY", "SQUAD"}:
+                scope_type = ScopeType(raw_scope)
+                scope_id = None
+            payload = NoticeCreateRequest(
+                title=str(form.get("title") or ""),
+                content=str(form.get("content") or form.get("body") or ""),
+                target_scope_type=scope_type,
+                target_scope_id=scope_id,
+                is_public=str(form.get("is_public", "")).lower() in {"1", "true", "on", "yes"},
+            )
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     created = create_notice(db, current_user, payload)
     await publish(
@@ -964,7 +1068,7 @@ def api_reports_attendance(
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
     level: str | None = Query(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ):
     if format.lower() == "csv":
@@ -987,7 +1091,7 @@ def api_reports_leave_stats(
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
     level: str | None = Query(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ):
     summary = get_leave_summary(
@@ -1029,13 +1133,21 @@ def api_reports_absentees(
     )
     if current_user.unit_id:
         query = query.filter(AttendanceSheet.unit_id == current_user.unit_id)
-    cp = getattr(current_user, "cadet_profile", None)
     role = _role_str(current_user)
-    if role == "CADET_LEADER" and cp:
-        query = query.filter(AttendanceSheet.squad_id == cp.squad_id)
-    elif role == "JUO" and cp:
-        query = query.filter(AttendanceSheet.company_id == cp.company_id)
-    elif role == "ANO" and current_user.contingent_id:
+    if role == "CADET_LEADER":
+        sq_id = require_leader_squad(
+            current_user, "Forbidden: Leader account has no assigned squad."
+        )
+        query = query.filter(AttendanceSheet.squad_id == sq_id)
+    elif role == "JUO":
+        comp_id = require_juo_company(
+            current_user, "Forbidden: JUO account has no assigned company."
+        )
+        query = query.filter(AttendanceSheet.company_id == comp_id)
+    elif role == "ANO":
+        require_ano_contingent(
+            current_user, "Forbidden: ANO account has no assigned contingent."
+        )
         query = query.filter(AttendanceSheet.contingent_id == current_user.contingent_id)
 
     absentees = []
@@ -1073,10 +1185,20 @@ def _compute_pct_for_records(records: list[AttendanceRecord]) -> float:
 def api_analytics_attendance(
     level: str = "battalion",
     scope_id: str | None = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ):
     lvl = level.lower()
+    role = _role_str(current_user)
+    juo_company_id: str | None = None
+    if role == "ANO":
+        require_ano_contingent(
+            current_user, "Forbidden: ANO account has no assigned contingent."
+        )
+    elif role == "JUO":
+        juo_company_id = require_juo_company(
+            current_user, "Forbidden: JUO account has no assigned company."
+        )
     next_level_map = {
         "battalion": "contingent",
         "contingent": "company",
@@ -1089,20 +1211,34 @@ def api_analytics_attendance(
     ids: list[str] = []
 
     if lvl == "battalion":
-        conts = (
-            db.query(Contingent)
-            .filter(Contingent.unit_id == current_user.unit_id)
-            .order_by(Contingent.name.asc())
-            .all()
-        )
+        if role == "JUO":
+            comp = db.query(Company).filter(Company.id == juo_company_id).first()
+            cont_ids = [comp.contingent_id] if comp else []
+            cont_q = db.query(Contingent).filter(Contingent.id.in_(cont_ids))
+        else:
+            cont_q = db.query(Contingent).filter(Contingent.unit_id == current_user.unit_id)
+        if role == "ANO":
+            cont_q = cont_q.filter(Contingent.id == current_user.contingent_id)
+        conts = cont_q.order_by(Contingent.name.asc()).all()
         for c in conts:
-            recs = db.query(AttendanceRecord).filter(AttendanceRecord.contingent_id == c.id).all()
+            rec_q = db.query(AttendanceRecord).filter(AttendanceRecord.contingent_id == c.id)
+            if role == "JUO":
+                rec_q = rec_q.join(
+                    AttendanceSheet, AttendanceRecord.sheet_id == AttendanceSheet.id
+                ).filter(AttendanceSheet.company_id == juo_company_id)
+            recs = rec_q.all()
             labels.append(c.name)
             data.append(_compute_pct_for_records(recs))
             ids.append(c.id)
     elif lvl == "contingent":
         q = db.query(Company).filter(Company.unit_id == current_user.unit_id)
-        if scope_id:
+        if role == "ANO":
+            if scope_id and str(scope_id) != str(current_user.contingent_id):
+                raise AuthorizationError("Forbidden: Access outside assigned contingent denied.")
+            q = q.filter(Company.contingent_id == current_user.contingent_id)
+        elif role == "JUO":
+            q = q.filter(Company.id == juo_company_id)
+        elif scope_id:
             q = q.filter(Company.contingent_id == scope_id)
         for comp in q.order_by(Company.name.asc()).all():
             recs = (
@@ -1116,7 +1252,29 @@ def api_analytics_attendance(
             ids.append(comp.id)
     elif lvl == "company":
         q = db.query(Squad).filter(Squad.unit_id == current_user.unit_id)
-        if scope_id:
+        if role == "ANO":
+            if scope_id:
+                comp = resolve_company_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=comp.unit_id,
+                    target_contingent_id=comp.contingent_id,
+                    target_company_id=comp.id,
+                )
+                q = q.filter(Squad.company_id == comp.id)
+            else:
+                q = q.filter(Squad.contingent_id == current_user.contingent_id)
+        elif role == "JUO":
+            if scope_id:
+                comp = resolve_company_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=comp.unit_id,
+                    target_contingent_id=comp.contingent_id,
+                    target_company_id=comp.id,
+                )
+            q = q.filter(Squad.company_id == juo_company_id)
+        elif scope_id:
             q = q.filter(Squad.company_id == scope_id)
         for sq in q.order_by(Squad.name.asc()).all():
             recs = (
@@ -1130,7 +1288,33 @@ def api_analytics_attendance(
             ids.append(sq.id)
     else:
         q = db.query(CadetProfile).filter(CadetProfile.unit_id == current_user.unit_id)
-        if scope_id:
+        if role == "ANO":
+            if scope_id:
+                sq = resolve_squad_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=sq.unit_id,
+                    target_contingent_id=sq.contingent_id,
+                    target_company_id=sq.company_id,
+                    target_squad_id=sq.id,
+                )
+                q = q.filter(CadetProfile.squad_id == sq.id)
+            else:
+                q = q.filter(CadetProfile.contingent_id == current_user.contingent_id)
+        elif role == "JUO":
+            if scope_id:
+                sq = resolve_squad_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=sq.unit_id,
+                    target_contingent_id=sq.contingent_id,
+                    target_company_id=sq.company_id,
+                    target_squad_id=sq.id,
+                )
+                q = q.filter(CadetProfile.squad_id == sq.id)
+            else:
+                q = q.filter(CadetProfile.company_id == juo_company_id)
+        elif scope_id:
             q = q.filter(CadetProfile.squad_id == scope_id)
         for cp in q.order_by(CadetProfile.cadet_no.asc()).all():
             recs = db.query(AttendanceRecord).filter(AttendanceRecord.cadet_id == cp.id).all()
@@ -1154,7 +1338,7 @@ def api_analytics_attendance(
 
 @router.get("/analytics/leave")
 def api_analytics_leave(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ):
     summary = get_leave_summary(db, current_user)
@@ -1182,14 +1366,30 @@ def api_analytics_drill_table(
     request: Request,
     level: str = "battalion",
     scope_id: str | None = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ):
     lvl = level.lower()
+    role = _role_str(current_user)
+    juo_company_id: str | None = None
+    if role == "ANO":
+        require_ano_contingent(
+            current_user, "Forbidden: ANO account has no assigned contingent."
+        )
+    elif role == "JUO":
+        juo_company_id = require_juo_company(
+            current_user, "Forbidden: JUO account has no assigned company."
+        )
     rows: list[dict[str, Any]] = []
     if lvl in {"battalion", "contingent"}:
         q = db.query(Company).filter(Company.unit_id == current_user.unit_id)
-        if scope_id:
+        if role == "ANO":
+            if scope_id and str(scope_id) != str(current_user.contingent_id):
+                raise AuthorizationError("Forbidden: Access outside assigned contingent denied.")
+            q = q.filter(Company.contingent_id == current_user.contingent_id)
+        elif role == "JUO":
+            q = q.filter(Company.id == juo_company_id)
+        elif scope_id:
             q = q.filter(Company.contingent_id == scope_id)
         for comp in q.all():
             strength = db.query(CadetProfile).filter(CadetProfile.company_id == comp.id).count()
@@ -1199,12 +1399,46 @@ def api_analytics_drill_table(
                 .filter(AttendanceSheet.company_id == comp.id)
                 .all()
             )
+            present_cnt = sum(
+                1 for r in recs if r.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE)
+            )
+            absent_cnt = sum(
+                1 for r in recs if r.status in (AttendanceStatus.ABSENT, AttendanceStatus.LEAVE)
+            )
             rows.append(
-                {"name": comp.name, "strength": strength, "pct": _compute_pct_for_records(recs)}
+                {
+                    "name": comp.name,
+                    "strength": strength,
+                    "present": present_cnt,
+                    "absent": absent_cnt,
+                    "pct": _compute_pct_for_records(recs),
+                }
             )
     elif lvl == "company":
         q = db.query(Squad).filter(Squad.unit_id == current_user.unit_id)
-        if scope_id:
+        if role == "ANO":
+            if scope_id:
+                comp = resolve_company_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=comp.unit_id,
+                    target_contingent_id=comp.contingent_id,
+                    target_company_id=comp.id,
+                )
+                q = q.filter(Squad.company_id == comp.id)
+            else:
+                q = q.filter(Squad.contingent_id == current_user.contingent_id)
+        elif role == "JUO":
+            if scope_id:
+                comp = resolve_company_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=comp.unit_id,
+                    target_contingent_id=comp.contingent_id,
+                    target_company_id=comp.id,
+                )
+            q = q.filter(Squad.company_id == juo_company_id)
+        elif scope_id:
             q = q.filter(Squad.company_id == scope_id)
         for sq in q.all():
             strength = db.query(CadetProfile).filter(CadetProfile.squad_id == sq.id).count()
@@ -1214,19 +1448,65 @@ def api_analytics_drill_table(
                 .filter(AttendanceSheet.squad_id == sq.id)
                 .all()
             )
+            present_cnt = sum(
+                1 for r in recs if r.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE)
+            )
+            absent_cnt = sum(
+                1 for r in recs if r.status in (AttendanceStatus.ABSENT, AttendanceStatus.LEAVE)
+            )
             rows.append(
-                {"name": sq.name, "strength": strength, "pct": _compute_pct_for_records(recs)}
+                {
+                    "name": sq.name,
+                    "strength": strength,
+                    "present": present_cnt,
+                    "absent": absent_cnt,
+                    "pct": _compute_pct_for_records(recs),
+                }
             )
     else:
         q = db.query(CadetProfile).filter(CadetProfile.unit_id == current_user.unit_id)
-        if scope_id:
+        if role == "ANO":
+            if scope_id:
+                sq = resolve_squad_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=sq.unit_id,
+                    target_contingent_id=sq.contingent_id,
+                    target_company_id=sq.company_id,
+                    target_squad_id=sq.id,
+                )
+                q = q.filter(CadetProfile.squad_id == sq.id)
+            else:
+                q = q.filter(CadetProfile.contingent_id == current_user.contingent_id)
+        elif role == "JUO":
+            if scope_id:
+                sq = resolve_squad_scope(db, scope_id)
+                enforce_scope(
+                    current_user,
+                    target_unit_id=sq.unit_id,
+                    target_contingent_id=sq.contingent_id,
+                    target_company_id=sq.company_id,
+                    target_squad_id=sq.id,
+                )
+                q = q.filter(CadetProfile.squad_id == sq.id)
+            else:
+                q = q.filter(CadetProfile.company_id == juo_company_id)
+        elif scope_id:
             q = q.filter(CadetProfile.squad_id == scope_id)
         for cp in q.all():
             recs = db.query(AttendanceRecord).filter(AttendanceRecord.cadet_id == cp.id).all()
+            present_cnt = sum(
+                1 for r in recs if r.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE)
+            )
+            absent_cnt = sum(
+                1 for r in recs if r.status in (AttendanceStatus.ABSENT, AttendanceStatus.LEAVE)
+            )
             rows.append(
                 {
                     "name": cp.user.full_name if cp.user else cp.cadet_no,
                     "strength": 1,
+                    "present": present_cnt,
+                    "absent": absent_cnt,
                     "pct": _compute_pct_for_records(recs),
                 }
             )

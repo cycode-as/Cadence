@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 
-from database.models import Notice, Role, User
+from database.models import Notice, Role, ScopeType, User
 from fastapi import (
     APIRouter,
     Depends,
@@ -16,7 +16,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,9 @@ from modules.org.schemas import (
     OrgNodeCreateRequest,
     RankUpdateRequest,
     RoleUpdateRequest,
+    UserAccountSummary,
+    UserCreateRequest,
+    UserProvisionResponse,
 )
 from modules.org.service import (
     create_cadet,
@@ -44,7 +47,9 @@ from modules.org.service import (
     list_audit_logs,
     list_cadets,
     list_exam_resources,
+    list_user_accounts,
     move_cadet_squad,
+    provision_user,
     update_cadet_rank,
     update_cadet_role,
     update_exam_resource,
@@ -62,13 +67,141 @@ def org_tree(
 
 
 @router.post("/org/{kind}", status_code=status.HTTP_201_CREATED)
-def create_org_entity(
+async def create_org_entity(
     kind: str,
-    payload: OrgNodeCreateRequest,
+    request: Request,
     current_user: User = Depends(require_roles(Role.ANO, Role.CO)),
     db: Session = Depends(get_db),
 ):
-    return create_org_node(db, current_user, kind, payload)
+    is_htmx = request.headers.get("hx-request", "").lower() == "true"
+    content_type = request.headers.get("content-type", "").lower()
+    try:
+        if "application/json" in content_type or not is_htmx:
+            payload = OrgNodeCreateRequest.model_validate(await request.json())
+        else:
+            form = await request.form()
+            payload = OrgNodeCreateRequest(
+                name=str(form.get("name") or "").strip(),
+                parent_id=str(form.get("parent_id") or "").strip() or None,
+            )
+    except ValidationError as exc:
+        if is_htmx:
+            return HTMLResponse(
+                '<div role="alert" class="alert alert-error text-sm">'
+                "<span>Please provide a valid name (min 2 characters).</span>"
+                "</div>"
+            )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.errors()
+        ) from exc
+
+    try:
+        created = create_org_node(db, current_user, kind, payload)
+    except HTTPException as exc:
+        if is_htmx:
+            msg = html.escape(str(exc.detail or "Unable to create organization unit."))
+            return HTMLResponse(
+                f'<div role="alert" class="alert alert-error text-sm"><span>{msg}</span></div>'
+            )
+        raise
+
+    if is_htmx:
+        resp = Response(status_code=200)
+        resp.headers["HX-Redirect"] = "/admin/users"
+        return resp
+    return created
+
+
+@router.get("/users", response_model=list[UserAccountSummary])
+def get_users_api(
+    current_user: User = Depends(require_roles(Role.ANO, Role.CO)),
+    db: Session = Depends(get_db),
+):
+    """List provisioned user accounts within the actor's authorized scope."""
+    return list_user_accounts(db, current_user)
+
+
+@router.post("/users", response_model=UserProvisionResponse, status_code=status.HTTP_201_CREATED)
+async def create_user_account_api(
+    request: Request,
+    current_user: User = Depends(require_roles(Role.ANO, Role.CO)),
+    db: Session = Depends(get_db),
+):
+    """Provision an ANO, JUO, CADET_LEADER, or CADET account with temporary password."""
+    is_htmx = request.headers.get("hx-request", "").lower() == "true"
+    content_type = request.headers.get("content-type", "").lower()
+
+    try:
+        if "application/json" in content_type or not is_htmx:
+            payload = UserCreateRequest.model_validate(await request.json())
+        else:
+            form = await request.form()
+            raw_role = str(form.get("role") or "").strip().upper()
+            payload = UserCreateRequest(
+                full_name=str(form.get("full_name") or ""),
+                email=str(form.get("email") or ""),
+                phone=str(form.get("phone") or "") or None,
+                role=Role(raw_role),
+                contingent_id=str(form.get("contingent_id") or "") or None,
+                company_id=str(form.get("company_id") or "") or None,
+                squad_id=str(form.get("squad_id") or "") or None,
+                cadet_no=str(form.get("cadet_no") or "") or None,
+                division=str(form.get("division") or "SD") or "SD",
+            )
+    except (ValidationError, ValueError) as exc:
+        if is_htmx:
+            msg = "Please provide a valid full name, email address, role, and target scope."
+            if isinstance(exc, ValidationError) and exc.errors():
+                msg = str(exc.errors()[0].get("msg") or msg)
+            return HTMLResponse(
+                '<div role="alert" class="alert alert-error text-sm">'
+                f"<span>{html.escape(msg)}</span>"
+                "</div>"
+            )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.errors() if isinstance(exc, ValidationError) else str(exc),
+        ) from exc
+
+    try:
+        result = provision_user(db, current_user, payload)
+    except HTTPException as exc:
+        if is_htmx:
+            msg = html.escape(str(exc.detail or "Unable to provision account."))
+            return HTMLResponse(
+                f'<div role="alert" class="alert alert-error text-sm"><span>{msg}</span></div>'
+            )
+        raise
+
+    if is_htmx:
+        u = result["user"]
+        temp_pw = result["temporary_password"]
+        body_html = (
+            '<div role="status" class="alert alert-success text-sm '
+            'flex flex-col items-start gap-2">'
+            '<div class="font-semibold">'
+            f"Account created for {html.escape(u['full_name'])} ({html.escape(u['email'])}) "
+            f"&mdash; Role: {html.escape(u['role'])} ({html.escape(u['scope_name'])})"
+            "</div>"
+            '<div class="text-xs">'
+            "One-time temporary password (shown once; user must change it on first login): "
+            '<code id="provisioned-temp-pw" '
+            'class="px-2 py-1 rounded bg-base-100 text-base-content font-mono select-all">'
+            f"{html.escape(temp_pw)}</code>"
+            "</div>"
+            "</div>"
+        )
+        resp = HTMLResponse(body_html, status_code=200)
+        resp.headers["HX-Trigger"] = "usersUpdated"
+        return resp
+
+    return JSONResponse(
+        status_code=status.HTTP_201_CREATED,
+        content={
+            "user": UserAccountSummary.model_validate(result["user"]).model_dump(mode="json"),
+            "temporary_password": result["temporary_password"],
+        },
+    )
 
 
 @router.get("/cadets")
@@ -224,9 +357,10 @@ def move_cadet(
 @router.get("/exam-resources", response_model=list[ExamResourceResponse])
 def get_exam_resources_api(
     level: str | None = None,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return list_exam_resources(db, level=level)
+    return list_exam_resources(db, level=level, unit_id=current_user.unit_id)
 
 
 @router.post(
@@ -359,14 +493,14 @@ def get_audit_api(
 
 
 @router.get("/public/notices")
-def get_public_notices_api(db: Session = Depends(get_db)):
-    notices = (
-        db.query(Notice)
-        .filter(Notice.is_public.is_(True))
-        .order_by(Notice.created_at.desc())
-        .limit(20)
-        .all()
+def get_public_notices_api(unit_id: str | None = None, db: Session = Depends(get_db)):
+    query = db.query(Notice).filter(
+        Notice.is_public.is_(True),
+        Notice.target_scope_type == ScopeType.BATTALION,
     )
+    if unit_id:
+        query = query.filter(Notice.unit_id == unit_id)
+    notices = query.order_by(Notice.created_at.desc()).limit(20).all()
     return [
         {
             "id": n.id,

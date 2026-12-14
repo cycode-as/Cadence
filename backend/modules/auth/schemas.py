@@ -2,9 +2,8 @@
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
 from database.models import Role
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class UserBrief(BaseModel):
@@ -92,7 +91,7 @@ class ChangePasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     """ANO/CO administrative password reset request payload."""
 
-    user_id: str
+    user_id: str | None = None
     new_password: str = Field(min_length=8)
 
 

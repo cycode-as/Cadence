@@ -34,7 +34,11 @@ class LeaveCreateRequest(BaseModel):
     def validate_dates(self):
         start = self.from_date or self.start_date
         end = self.to_date or self.end_date
-        if start and end and end < start:
+        if not start or not end:
+            raise ValueError("Both start_date/from_date and end_date/to_date are required")
+        start_d = start.date() if isinstance(start, datetime) else start
+        end_d = end.date() if isinstance(end, datetime) else end
+        if end_d < start_d:
             raise ValueError("end_date must be greater than or equal to start_date")
         return self
 

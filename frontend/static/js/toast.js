@@ -93,31 +93,63 @@
     }
   }
 
-  // Global HTMX error feedback (409 Conflict -> reload prompt, 403 -> scope error)
+  function extractErrorMessage(xhr) {
+    try {
+      const parsed = JSON.parse(xhr.responseText);
+      if (parsed && parsed.error && parsed.error.message) {
+        return parsed.error.message;
+      }
+      if (parsed && typeof parsed.detail === "string") {
+        return parsed.detail;
+      }
+      if (parsed && Array.isArray(parsed.detail) && parsed.detail.length > 0) {
+        return parsed.detail
+          .map((d) => (d && d.msg ? d.msg : String(d)))
+          .join("; ");
+      }
+    } catch (_e) {
+      return "";
+    }
+    return "";
+  }
+
+  function renderFormErrorBanner(message) {
+    const banner = document.getElementById("form-error-banner");
+    if (!banner || !message) return;
+    banner.textContent = message;
+    banner.classList.remove("hidden");
+  }
+
+  // Global HTMX error feedback (400/422 validation, 403 scope, 409 conflict, 5xx)
   document.addEventListener("htmx:responseError", (evt) => {
     const xhr = evt.detail && evt.detail.xhr;
     if (!xhr) return;
-    let errMsg = "";
-    try {
-      const parsed = JSON.parse(xhr.responseText);
-      errMsg = parsed && parsed.error && parsed.error.message ? parsed.error.message : "";
-    } catch (_e) {
-      errMsg = "";
-    }
+    const errMsg = extractErrorMessage(xhr);
 
-    if (xhr.status === 409) {
+    if (xhr.status === 400 || xhr.status === 422) {
+      const msg = errMsg || "Please check your inputs and try again.";
+      renderFormErrorBanner(msg);
+      show({
+        title: "Validation Error",
+        message: msg,
+        type: "error",
+        duration: 6000,
+      });
+    } else if (xhr.status === 409) {
       show({
         title: "Conflict Detected",
-        message: errMsg || "This sheet changed, reload to see the latest version.",
+        message: errMsg || "This record changed, reload to see the latest version.",
         type: "warning",
         duration: 8000,
         actionLabel: "Reload",
         onAction: () => window.location.reload(),
       });
     } else if (xhr.status === 403) {
+      const msg = errMsg || "This record is outside your unit scope.";
+      renderFormErrorBanner(msg);
       show({
         title: "Access Restricted",
-        message: errMsg || "This record is outside your unit scope.",
+        message: msg,
         type: "error",
       });
     } else if (xhr.status === 401) {
@@ -132,4 +164,7 @@
   });
 
   window.CadenceToast = { show };
+  window.showToast = function (message, type = "info", title = "Notification") {
+    show({ title, message, type });
+  };
 })();

@@ -2,9 +2,6 @@
 
 import uuid
 
-from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
-
 from database.base import utc_now
 from database.models import (
     AuditLog,
@@ -16,10 +13,22 @@ from database.models import (
     Squad,
     User,
 )
+from fastapi import HTTPException, status
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
 from modules.notices.schemas import (
     NoticeCreateRequest,
     NoticeResponse,
     NoticeUpdateRequest,
+)
+from policy.permissions import (
+    _get_assigned_scope_ids,
+    enforce_scope,
+    require_ano_contingent,
+    require_juo_company,
+    resolve_company_scope,
+    resolve_squad_scope,
 )
 
 
@@ -28,9 +37,8 @@ def new_uuid() -> str:
 
 
 def _get_user_squad_id(user: User) -> str | None:
-    if hasattr(user, "cadet_profile") and user.cadet_profile:
-        return user.cadet_profile.squad_id
-    return getattr(user, "squad_id", None)
+    _, squad_id = _get_assigned_scope_ids(user)
+    return squad_id
 
 
 def map_notice_response(notice: Notice) -> NoticeResponse:
@@ -66,42 +74,107 @@ def create_notice(
     data: NoticeCreateRequest,
 ) -> NoticeResponse:
     """Create a new notice targeted to unit or squad (CO, ANO, JUO)."""
-    contingent_id = None
-    if user.unit_id:
+    user_role = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if user_role == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+
+    contingent_id = user.contingent_id
+    if not contingent_id and user.unit_id:
         cont = db.query(Contingent).filter(Contingent.unit_id == user.unit_id).first()
         if cont:
             contingent_id = cont.id
 
     if data.target_squad_id:
         target_scope_type = ScopeType.SQUAD
-        target_scope_id = str(data.target_squad_id)
-        squad = db.query(Squad).filter(Squad.id == target_scope_id).first()
-        if squad:
-            contingent_id = squad.contingent_id
+        squad = resolve_squad_scope(db, str(data.target_squad_id))
+        enforce_scope(
+            user,
+            target_unit_id=squad.unit_id,
+            target_contingent_id=squad.contingent_id,
+            target_company_id=squad.company_id,
+            target_squad_id=squad.id,
+        )
+        target_scope_id = squad.id
+        contingent_id = squad.contingent_id
     elif data.target_scope_type:
         target_scope_type = (
             data.target_scope_type
             if isinstance(data.target_scope_type, ScopeType)
             else ScopeType(str(data.target_scope_type).upper())
         )
-        if data.target_scope_id:
-            target_scope_id = str(data.target_scope_id)
-        elif target_scope_type == ScopeType.BATTALION:
-            target_scope_id = user.unit_id
+        if target_scope_type == ScopeType.BATTALION:
+            if (
+                data.target_scope_id
+                and user.unit_id
+                and str(data.target_scope_id) != str(user.unit_id)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Cannot target another unit",
+                )
+            target_scope_id = str(data.target_scope_id or user.unit_id)
         elif target_scope_type == ScopeType.CONTINGENT:
-            target_scope_id = user.contingent_id or contingent_id or user.unit_id
-        elif target_scope_type == ScopeType.COMPANY:
-            cp = getattr(user, "cadet_profile", None)
-            if cp and cp.company_id:
-                target_scope_id = cp.company_id
+            if data.target_scope_id:
+                cont = (
+                    db.query(Contingent)
+                    .filter(Contingent.id == str(data.target_scope_id))
+                    .first()
+                )
+                if not cont:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND, detail="Contingent not found"
+                    )
+                enforce_scope(user, target_unit_id=cont.unit_id, target_contingent_id=cont.id)
+                target_scope_id = cont.id
+                contingent_id = cont.id
             else:
-                comp = db.query(Company).filter(Company.unit_id == user.unit_id).first()
-                target_scope_id = comp.id if comp else user.unit_id
+                target_scope_id = user.contingent_id or contingent_id or user.unit_id
+        elif target_scope_type == ScopeType.COMPANY:
+            if data.target_scope_id:
+                comp = resolve_company_scope(db, str(data.target_scope_id))
+                enforce_scope(
+                    user,
+                    target_unit_id=comp.unit_id,
+                    target_contingent_id=comp.contingent_id,
+                    target_company_id=comp.id,
+                )
+                target_scope_id = comp.id
+                contingent_id = comp.contingent_id
+            else:
+                assigned_comp, _ = _get_assigned_scope_ids(user)
+                if assigned_comp:
+                    target_scope_id = assigned_comp
+                    comp_obj = db.query(Company).filter(Company.id == assigned_comp).first()
+                    if comp_obj and comp_obj.contingent_id:
+                        contingent_id = comp_obj.contingent_id
+                elif user_role == "JUO":
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Forbidden: JUO account has no assigned company.",
+                    )
+                else:
+                    comp_q = db.query(Company).filter(Company.unit_id == user.unit_id)
+                    if user_role == "ANO":
+                        comp_q = comp_q.filter(Company.contingent_id == user.contingent_id)
+                    comp = comp_q.first()
+                    target_scope_id = comp.id if comp else user.unit_id
         elif target_scope_type == ScopeType.SQUAD:
-            cp = getattr(user, "cadet_profile", None)
-            target_scope_id = cp.squad_id if cp else user.unit_id
+            if data.target_scope_id:
+                squad = resolve_squad_scope(db, str(data.target_scope_id))
+                enforce_scope(
+                    user,
+                    target_unit_id=squad.unit_id,
+                    target_contingent_id=squad.contingent_id,
+                    target_company_id=squad.company_id,
+                    target_squad_id=squad.id,
+                )
+                target_scope_id = squad.id
+                contingent_id = squad.contingent_id
+            else:
+                _, assigned_squad = _get_assigned_scope_ids(user)
+                target_scope_id = assigned_squad if assigned_squad else user.unit_id
         else:
-            target_scope_id = user.unit_id
+            target_scope_id = str(data.target_scope_id or user.unit_id)
     else:
         target_scope_type = ScopeType.BATTALION
         target_scope_id = user.unit_id
@@ -154,16 +227,18 @@ def list_notices(
     query = db.query(Notice).filter(Notice.unit_id == user.unit_id)
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    user_squad = _get_user_squad_id(user)
+    user_company, user_squad = _get_assigned_scope_ids(user)
     user_cp = getattr(user, "cadet_profile", None)
-    user_company = getattr(user_cp, "company_id", None) if user_cp else None
+    user_contingent = user.contingent_id or (
+        getattr(user_cp, "contingent_id", None) if user_cp else None
+    )
 
     if user_role_val in ("Cadet", "CADET", "Leader", "CADET_LEADER"):
         conditions = [Notice.target_scope_type == ScopeType.BATTALION]
-        if user.contingent_id:
+        if user_contingent:
             conditions.append(
                 (Notice.target_scope_type == ScopeType.CONTINGENT)
-                & (Notice.target_scope_id == user.contingent_id)
+                & (Notice.target_scope_id == user_contingent)
             )
         if user_company:
             conditions.append(
@@ -175,9 +250,42 @@ def list_notices(
                 (Notice.target_scope_type == ScopeType.SQUAD)
                 & (Notice.target_scope_id == user_squad)
             )
-        from sqlalchemy import or_
-
+        if user_role_val in ("Leader", "CADET_LEADER"):
+            conditions.append(Notice.author_id == user.id)
         query = query.filter(or_(*conditions))
+    elif user_role_val == "JUO":
+        juo_company = require_juo_company(user, "Forbidden: JUO account has no assigned company.")
+        comp_obj = db.query(Company).filter(Company.id == juo_company).first()
+        juo_contingent = (comp_obj.contingent_id if comp_obj else None) or user_contingent
+        comp_squad_ids = [
+            s[0] for s in db.query(Squad.id).filter(Squad.company_id == juo_company).all()
+        ]
+        conditions = [
+            Notice.target_scope_type == ScopeType.BATTALION,
+            Notice.author_id == user.id,
+            (Notice.target_scope_type == ScopeType.COMPANY)
+            & (Notice.target_scope_id == juo_company),
+        ]
+        if juo_contingent:
+            conditions.append(
+                (Notice.target_scope_type == ScopeType.CONTINGENT)
+                & (Notice.target_scope_id == juo_contingent)
+            )
+        if comp_squad_ids:
+            conditions.append(
+                (Notice.target_scope_type == ScopeType.SQUAD)
+                & (Notice.target_scope_id.in_(comp_squad_ids))
+            )
+        query = query.filter(or_(*conditions))
+    elif user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+        query = query.filter(
+            or_(
+                Notice.target_scope_type == ScopeType.BATTALION,
+                Notice.contingent_id == user.contingent_id,
+                Notice.author_id == user.id,
+            )
+        )
 
     notices = query.order_by(Notice.created_at.desc()).all()
     return [map_notice_response(n) for n in notices]
@@ -203,13 +311,71 @@ def get_notice(
         )
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    user_squad = _get_user_squad_id(user)
+    user_company, user_squad = _get_assigned_scope_ids(user)
+    user_cp = getattr(user, "cadet_profile", None)
+    user_contingent = user.contingent_id or (
+        getattr(user_cp, "contingent_id", None) if user_cp else None
+    )
 
     if user_role_val in ("Cadet", "CADET", "Leader", "CADET_LEADER"):
-        if notice.target_scope_type == ScopeType.SQUAD and notice.target_scope_id != user_squad:
+        if notice.author_id != user.id:
+            if notice.target_scope_type == ScopeType.SQUAD and (
+                not user_squad or str(notice.target_scope_id) != str(user_squad)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Notice is targeted to another squad",
+                )
+            if notice.target_scope_type == ScopeType.COMPANY and (
+                not user_company or str(notice.target_scope_id) != str(user_company)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Notice is targeted to another company",
+                )
+            if notice.target_scope_type == ScopeType.CONTINGENT and (
+                not user_contingent or str(notice.target_scope_id) != str(user_contingent)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Notice is targeted to another contingent",
+                )
+    elif user_role_val == "JUO":
+        juo_company = require_juo_company(user, "Forbidden: JUO account has no assigned company.")
+        if notice.author_id != user.id and notice.target_scope_type != ScopeType.BATTALION:
+            if notice.target_scope_type == ScopeType.COMPANY and (
+                str(notice.target_scope_id) != str(juo_company)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Notice belongs to another company",
+                )
+            if notice.target_scope_type == ScopeType.SQUAD:
+                sq = resolve_squad_scope(db, str(notice.target_scope_id))
+                if str(sq.company_id) != str(juo_company):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Forbidden: Notice belongs to another company",
+                    )
+            if notice.target_scope_type == ScopeType.CONTINGENT:
+                comp_obj = db.query(Company).filter(Company.id == juo_company).first()
+                juo_contingent = (comp_obj.contingent_id if comp_obj else None) or user_contingent
+                if not juo_contingent or str(notice.target_scope_id) != str(juo_contingent):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Forbidden: Notice belongs to another contingent",
+                    )
+    elif user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+        if (
+            notice.target_scope_type != ScopeType.BATTALION
+            and notice.contingent_id
+            and str(notice.contingent_id) != str(user.contingent_id)
+            and notice.author_id != user.id
+        ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Notice is targeted to another squad",
+                detail="Forbidden: Notice belongs to another contingent",
             )
 
     return map_notice_response(notice)
@@ -234,6 +400,40 @@ def update_notice(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Cannot edit notices outside your authorized scope",
         )
+    user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+        if (
+            notice.target_scope_type != ScopeType.BATTALION
+            and notice.contingent_id
+            and str(notice.contingent_id) != str(user.contingent_id)
+            and notice.author_id != user.id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Cannot edit notices outside your assigned contingent",
+            )
+    elif user_role_val == "JUO":
+        juo_company = require_juo_company(user, "Forbidden: JUO account has no assigned company.")
+        if notice.author_id != user.id:
+            if notice.target_scope_type == ScopeType.SQUAD:
+                sq = resolve_squad_scope(db, str(notice.target_scope_id))
+                if str(sq.company_id) != str(juo_company):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Forbidden: Cannot edit notices outside your assigned company",
+                    )
+            elif notice.target_scope_type == ScopeType.COMPANY:
+                if str(notice.target_scope_id) != str(juo_company):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Forbidden: Cannot edit notices outside your assigned company",
+                    )
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Cannot edit notices outside your assigned company",
+                )
 
     prev_state = {"title": notice.title, "is_public": notice.is_public}
 
@@ -242,8 +442,17 @@ def update_notice(
     if data.content is not None or data.body is not None:
         notice.body = data.content or data.body
     if data.target_squad_id is not None:
+        squad = resolve_squad_scope(db, str(data.target_squad_id))
+        enforce_scope(
+            user,
+            target_unit_id=squad.unit_id,
+            target_contingent_id=squad.contingent_id,
+            target_company_id=squad.company_id,
+            target_squad_id=squad.id,
+        )
         notice.target_scope_type = ScopeType.SQUAD
-        notice.target_scope_id = str(data.target_squad_id)
+        notice.target_scope_id = squad.id
+        notice.contingent_id = squad.contingent_id
     if data.is_public is not None:
         notice.is_public = data.is_public
     elif data.is_published is not None:
@@ -288,6 +497,19 @@ def delete_notice(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Cannot delete notices outside your unit",
         )
+    user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+        if (
+            notice.target_scope_type != ScopeType.BATTALION
+            and notice.contingent_id
+            and str(notice.contingent_id) != str(user.contingent_id)
+            and notice.author_id != user.id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Cannot delete notices outside your assigned contingent",
+            )
 
     audit = AuditLog(
         id=new_uuid(),

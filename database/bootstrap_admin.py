@@ -16,15 +16,21 @@ Safeguards:
 from __future__ import annotations
 
 import getpass
+import os
 import re
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from argon2 import PasswordHasher
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from dotenv import dotenv_values
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+from sqlalchemy.orm import Session, sessionmaker
 
 from database.base import new_uuid
+from database.config import normalize_database_url
 from database.models import (
     AuditLog,
     Company,
@@ -36,7 +42,6 @@ from database.models import (
     Unit,
     User,
 )
-from database.session import SessionLocal, get_engine
 
 MIN_PASSWORD_LENGTH = 12
 FORBIDDEN_EMAIL_DOMAINS = ("cadence.test", "example.com", "example.org", "test.local")
@@ -219,38 +224,111 @@ def bootstrap_initial_admin(
     }
 
 
+def _local_dotenv_database_urls() -> set[str]:
+    """Collect DATABASE_URL values present in local .env files to prevent accidental use."""
+    repo_root = Path(__file__).resolve().parents[1]
+    candidates = (
+        Path.cwd() / ".env",
+        repo_root / ".env",
+        repo_root / "backend" / ".env",
+    )
+    urls: set[str] = set()
+    for env_path in candidates:
+        if env_path.is_file():
+            val = dotenv_values(env_path).get("DATABASE_URL")
+            if isinstance(val, str) and val.strip():
+                urls.add(val.strip())
+    return urls
+
+
+def resolve_production_database_url(database_url: str | None = None) -> str:
+    """Validate and normalize an explicitly supplied PostgreSQL DATABASE_URL.
+
+    Rejects missing URLs, local .env values, SQLite, and all non-PostgreSQL dialects.
+    Never logs or exposes credentials in error messages.
+    """
+    if database_url is not None:
+        raw = database_url.strip()
+        if not raw:
+            raise BootstrapError("Explicitly supplied DATABASE_URL must not be empty.")
+    else:
+        env_raw = os.environ.get("DATABASE_URL")
+        raw = env_raw.strip() if isinstance(env_raw, str) else ""
+        if not raw:
+            raise BootstrapError(
+                "DATABASE_URL is not set. Explicitly supply a production PostgreSQL DATABASE_URL."
+            )
+        if raw in _local_dotenv_database_urls():
+            raise BootstrapError(
+                "Refusing DATABASE_URL from a local .env file. "
+                "Explicitly supply the production PostgreSQL DATABASE_URL."
+            )
+
+    normalized = normalize_database_url(raw)
+    try:
+        parsed = make_url(normalized)
+    except ArgumentError as exc:
+        raise BootstrapError("Invalid DATABASE_URL format.") from exc
+
+    backend = parsed.get_backend_name()
+    if backend != "postgresql":
+        raise BootstrapError(
+            f"Refusing non-PostgreSQL DATABASE_URL (backend='{backend}'). "
+            "Only PostgreSQL is permitted for production bootstrap."
+        )
+
+    return normalized
+
+
 def run_interactive(
     *,
     input_fn: Callable[[str], str] = input,
     getpass_fn: Callable[[str], str] = getpass.getpass,
     session_factory: Callable[[], Session] | None = None,
+    database_url: str | None = None,
 ) -> dict[str, str]:
     """Prompt interactively (using getpass for secrets) and bootstrap the initial CO."""
+    owned_engine = None
     if session_factory is None:
-        get_engine()
-        session_factory = SessionLocal
-
-    # Run pre-flight check before prompting so a second run fails immediately.
-    with session_factory() as check_db:
-        _verify_clean_database_state(check_db)
-
-    unit_name = input_fn("Battalion / Unit Name (e.g. 1st NCC Battalion): ")
-    unit_code = input_fn("Unit Code (e.g. BN-01): ")
-    full_name = input_fn("CO Administrator Full Name: ")
-    email = input_fn("CO Administrator Email: ")
-    password = getpass_fn("CO Password (min 12 chars, input hidden): ")
-    password_confirm = getpass_fn("Confirm CO Password (input hidden): ")
-
-    with session_factory() as db:
-        return bootstrap_initial_admin(
-            db,
-            unit_name=unit_name,
-            unit_code=unit_code,
-            full_name=full_name,
-            email=email,
-            password=password,
-            password_confirm=password_confirm,
+        pg_url = resolve_production_database_url(database_url)
+        owned_engine = create_engine(pg_url, pool_pre_ping=True)
+        if owned_engine.dialect.name != "postgresql":
+            owned_engine.dispose()
+            raise BootstrapError(
+                f"Refusing non-PostgreSQL database dialect '{owned_engine.dialect.name}'."
+            )
+        session_factory = sessionmaker(
+            bind=owned_engine,
+            autocommit=False,
+            autoflush=False,
+            expire_on_commit=False,
         )
+
+    try:
+        # Run pre-flight check before prompting so a second run fails immediately.
+        with session_factory() as check_db:
+            _verify_clean_database_state(check_db)
+
+        unit_name = input_fn("Battalion / Unit Name (e.g. 1st NCC Battalion): ")
+        unit_code = input_fn("Unit Code (e.g. BN-01): ")
+        full_name = input_fn("CO Administrator Full Name: ")
+        email = input_fn("CO Administrator Email: ")
+        password = getpass_fn("CO Password (min 12 chars, input hidden): ")
+        password_confirm = getpass_fn("Confirm CO Password (input hidden): ")
+
+        with session_factory() as db:
+            return bootstrap_initial_admin(
+                db,
+                unit_name=unit_name,
+                unit_code=unit_code,
+                full_name=full_name,
+                email=email,
+                password=password,
+                password_confirm=password_confirm,
+            )
+    finally:
+        if owned_engine is not None:
+            owned_engine.dispose()
 
 
 def main() -> int:

@@ -8,11 +8,6 @@ import secrets
 from datetime import date, datetime
 from typing import Any
 
-from core.security import hash_password
-from fastapi import HTTPException, status
-from policy.permissions import enforce_scope
-from sqlalchemy.orm import Session
-
 from database.base import new_uuid, utc_now
 from database.models import (
     AttendanceSheet,
@@ -36,6 +31,12 @@ from database.models import (
     Unit,
     User,
 )
+from fastapi import HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from core.security import hash_password
 from modules.org.schemas import (
     CadetCreateRequest,
     CadetMoveRequest,
@@ -44,6 +45,16 @@ from modules.org.schemas import (
     OrgNodeCreateRequest,
     RankUpdateRequest,
     RoleUpdateRequest,
+    UserCreateRequest,
+)
+from policy.permissions import (
+    _get_assigned_scope_ids,
+    enforce_scope,
+    require_ano_contingent,
+    require_juo_company,
+    require_leader_squad,
+    resolve_company_scope,
+    resolve_squad_scope,
 )
 
 
@@ -54,12 +65,14 @@ def _role_str(user: User) -> str:
 def get_org_tree(db: Session, user: User) -> dict[str, Any]:
     """Return nested unit -> contingents -> companies -> squads tree scoped to the user."""
     role_val = _role_str(user)
+    if role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
     unit = db.query(Unit).filter(Unit.id == user.unit_id).first() if user.unit_id else None
     if not unit:
         return {"unit": None, "contingents": []}
 
     cont_q = db.query(Contingent).filter(Contingent.unit_id == unit.id)
-    if role_val == "ANO" and user.contingent_id:
+    if role_val == "ANO":
         cont_q = cont_q.filter(Contingent.id == user.contingent_id)
     contingents = cont_q.order_by(Contingent.name.asc()).all()
 
@@ -165,6 +178,10 @@ def create_org_node(
         return {"id": obj.id, "name": obj.name, "unit_id": obj.unit_id}
 
     if kind == "companies":
+        if _role_str(user) == "ANO":
+            require_ano_contingent(
+                user, "Forbidden: ANO account cannot create companies without a contingent."
+            )
         contingent_id = payload.parent_id or user.contingent_id
         if not contingent_id:
             cont = db.query(Contingent).filter(Contingent.unit_id == user.unit_id).first()
@@ -200,9 +217,7 @@ def create_org_node(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="parent_id (company_id) required"
             )
-        comp = db.query(Company).filter(Company.id == payload.parent_id).first()
-        if not comp:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+        comp = resolve_company_scope(db, payload.parent_id)
         enforce_scope(
             user,
             target_unit_id=comp.unit_id,
@@ -275,14 +290,20 @@ def list_cadets(
     if user.unit_id:
         query = query.filter(CadetProfile.unit_id == user.unit_id)
 
-    user_cp = getattr(user, "cadet_profile", None)
     if role_val == "CADET":
         query = query.filter(CadetProfile.user_id == user.id)
-    elif role_val == "CADET_LEADER" and user_cp:
-        query = query.filter(CadetProfile.squad_id == user_cp.squad_id)
-    elif role_val == "JUO" and user_cp:
-        query = query.filter(CadetProfile.company_id == user_cp.company_id)
-    elif role_val == "ANO" and user.contingent_id:
+    elif role_val == "CADET_LEADER":
+        user_squad = require_leader_squad(
+            user, "Forbidden: Leader account has no assigned squad."
+        )
+        query = query.filter(CadetProfile.squad_id == user_squad)
+    elif role_val == "JUO":
+        user_company = require_juo_company(
+            user, "Forbidden: JUO account has no assigned company."
+        )
+        query = query.filter(CadetProfile.company_id == user_company)
+    elif role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
         query = query.filter(CadetProfile.contingent_id == user.contingent_id)
 
     if squad_id:
@@ -327,9 +348,7 @@ def get_cadet_detail(db: Session, user: User, cadet_id: str) -> dict[str, Any]:
 
 
 def create_cadet(db: Session, actor: User, payload: CadetCreateRequest) -> dict[str, Any]:
-    squad = db.query(Squad).filter(Squad.id == payload.squad_id).first()
-    if not squad:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Squad not found")
+    squad = resolve_squad_scope(db, payload.squad_id)
 
     enforce_scope(
         actor,
@@ -453,6 +472,12 @@ def update_cadet_rank(
 def update_cadet_role(
     db: Session, actor: User, cadet_id: str, payload: RoleUpdateRequest
 ) -> dict[str, Any]:
+    actor_role = _role_str(actor)
+    if payload.role == Role.CO or (actor_role == "ANO" and payload.role == Role.ANO):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{actor_role}' cannot assign '{payload.role.value}'",
+        )
     cp = _resolve_cadet_profile(db, cadet_id)
     enforce_scope(
         actor,
@@ -462,9 +487,11 @@ def update_cadet_role(
         target_squad_id=cp.squad_id,
     )
     target_user = cp.user
-    prev_role = _role_str(target_user)
-    target_user.role = payload.role
-    db.add(target_user)
+    if not target_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cadet profile is missing linked user account",
+        )
 
     scope_type_map = {
         Role.CADET: ScopeType.SELF,
@@ -480,6 +507,72 @@ def update_cadet_role(
         Role.ANO: cp.contingent_id,
         Role.CO: cp.unit_id,
     }[payload.role]
+    chosen_scope_id = str(payload.scope_id or default_scope_id)
+
+    assigned_contingent_id = cp.contingent_id
+    if payload.role == Role.CADET:
+        if payload.scope_id and str(payload.scope_id) != str(target_user.id):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="CADET role scope_id must match the target user ID",
+            )
+    elif payload.role == Role.CADET_LEADER:
+        sq = resolve_squad_scope(db, chosen_scope_id)
+        if str(sq.unit_id) != str(cp.unit_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Target squad belongs to a different unit",
+            )
+        enforce_scope(
+            actor,
+            target_unit_id=sq.unit_id,
+            target_contingent_id=sq.contingent_id,
+            target_company_id=sq.company_id,
+            target_squad_id=sq.id,
+        )
+        cp.squad_id = sq.id
+        cp.company_id = sq.company_id
+        cp.contingent_id = sq.contingent_id
+        assigned_contingent_id = sq.contingent_id
+    elif payload.role == Role.JUO:
+        comp = resolve_company_scope(db, chosen_scope_id)
+        if str(comp.unit_id) != str(cp.unit_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Target company belongs to a different unit",
+            )
+        enforce_scope(
+            actor,
+            target_unit_id=comp.unit_id,
+            target_contingent_id=comp.contingent_id,
+            target_company_id=comp.id,
+        )
+        if str(cp.company_id) != str(comp.id):
+            cp.company_id = comp.id
+            cp.contingent_id = comp.contingent_id
+            fallback_sq = db.query(Squad).filter(Squad.company_id == comp.id).first()
+            if fallback_sq:
+                cp.squad_id = fallback_sq.id
+        assigned_contingent_id = comp.contingent_id
+    elif payload.role == Role.ANO:
+        cont = db.query(Contingent).filter(Contingent.id == chosen_scope_id).first()
+        if not cont:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Target contingent not found"
+            )
+        if str(cont.unit_id) != str(cp.unit_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Target contingent belongs to a different unit",
+            )
+        enforce_scope(actor, target_unit_id=cont.unit_id, target_contingent_id=cont.id)
+        assigned_contingent_id = cont.id
+
+    prev_role = _role_str(target_user)
+    target_user.role = payload.role
+    target_user.contingent_id = assigned_contingent_id
+    db.add(target_user)
+    db.add(cp)
 
     db.query(RoleAssignment).filter(
         RoleAssignment.user_id == target_user.id, RoleAssignment.is_active.is_(True)
@@ -488,11 +581,11 @@ def update_cadet_role(
         RoleAssignment(
             id=new_uuid(),
             unit_id=cp.unit_id,
-            contingent_id=cp.contingent_id,
+            contingent_id=assigned_contingent_id,
             user_id=target_user.id,
             role=payload.role,
             scope_type=scope_type_map[payload.role],
-            scope_id=payload.scope_id or default_scope_id,
+            scope_id=chosen_scope_id,
             assigned_by_id=actor.id,
             is_active=True,
         )
@@ -501,13 +594,13 @@ def update_cadet_role(
         AuditLog(
             id=new_uuid(),
             unit_id=cp.unit_id,
-            contingent_id=cp.contingent_id,
+            contingent_id=assigned_contingent_id,
             actor_id=actor.id,
             action="CADET_ROLE_CHANGED",
             entity_type="User",
             entity_id=target_user.id,
             before_data={"role": prev_role},
-            after_data={"role": payload.role.value},
+            after_data={"role": payload.role.value, "scope_id": chosen_scope_id},
         )
     )
     db.commit()
@@ -519,9 +612,20 @@ def move_cadet_squad(
     db: Session, actor: User, cadet_id: str, payload: CadetMoveRequest
 ) -> dict[str, Any]:
     cp = _resolve_cadet_profile(db, cadet_id)
-    target_squad = db.query(Squad).filter(Squad.id == payload.to_squad_id).first()
-    if not target_squad:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target squad not found")
+    try:
+        target_squad = resolve_squad_scope(db, payload.to_squad_id)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Target squad not found"
+            ) from exc
+        raise
+
+    if str(target_squad.unit_id) != str(cp.unit_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot move cadet to a squad in another unit",
+        )
 
     enforce_scope(
         actor,
@@ -546,6 +650,22 @@ def move_cadet_squad(
     if cp.user:
         cp.user.contingent_id = target_squad.contingent_id
         db.add(cp.user)
+        active_assignments = (
+            db.query(RoleAssignment)
+            .filter(
+                RoleAssignment.user_id == cp.user.id,
+                RoleAssignment.is_active.is_(True),
+            )
+            .all()
+        )
+        for ra in active_assignments:
+            st_val = ra.scope_type.value if hasattr(ra.scope_type, "value") else str(ra.scope_type)
+            ra.contingent_id = target_squad.contingent_id
+            if st_val == ScopeType.SQUAD.value:
+                ra.scope_id = target_squad.id
+            elif st_val == ScopeType.COMPANY.value:
+                ra.scope_id = target_squad.company_id
+            db.add(ra)
 
     db.add(
         AuditLog(
@@ -577,6 +697,11 @@ def import_cadets_csv(db: Session, actor: User, raw_csv: bytes) -> dict[str, Any
     failed = 0
     errors: list[dict[str, Any]] = []
 
+    if _role_str(actor) == "ANO":
+        require_ano_contingent(
+            actor, "Forbidden: ANO account cannot import cadets without a contingent."
+        )
+
     contingent = (
         db.query(Contingent).filter(Contingent.id == actor.contingent_id).first()
         if actor.contingent_id
@@ -584,6 +709,7 @@ def import_cadets_csv(db: Session, actor: User, raw_csv: bytes) -> dict[str, Any
     )
     if not contingent:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No contingent found")
+    enforce_scope(actor, target_unit_id=contingent.unit_id, target_contingent_id=contingent.id)
 
     for row_num, row in enumerate(reader, start=2):
         full_name = (row.get("full_name") or "").strip()
@@ -713,8 +839,379 @@ def import_cadets_csv(db: Session, actor: User, raw_csv: bytes) -> dict[str, Any
     return {"imported": imported, "failed": failed, "errors": errors}
 
 
-def list_exam_resources(db: Session, level: str | None = None) -> list[dict[str, Any]]:
+_PROVISIONABLE_ROLES_BY_ACTOR: dict[str, set[Role]] = {
+    "CO": {Role.ANO, Role.JUO, Role.CADET_LEADER, Role.CADET},
+    "ANO": {Role.JUO, Role.CADET_LEADER, Role.CADET},
+}
+
+_DEFAULT_RANK_BY_ROLE: dict[Role, Rank] = {
+    Role.JUO: Rank.JUO,
+    Role.CADET_LEADER: Rank.SGT,
+    Role.CADET: Rank.CADET,
+}
+
+
+def _resolve_scope_label(
+    db: Session,
+    role_val: str,
+    user: User,
+    active_ra: RoleAssignment | None,
+) -> tuple[str, str, str, str | None, str | None]:
+    """Return (scope_type, scope_id, scope_name, company_id, squad_id) for an account."""
+    cp = getattr(user, "cadet_profile", None)
+    company_id = cp.company_id if cp else None
+    squad_id = cp.squad_id if cp else None
+
+    if active_ra is not None:
+        st = (
+            active_ra.scope_type.value
+            if hasattr(active_ra.scope_type, "value")
+            else str(active_ra.scope_type)
+        )
+        sid = str(active_ra.scope_id)
+        if st == "COMPANY" and company_id is None:
+            company_id = sid
+        elif st == "SQUAD" and squad_id is None:
+            squad_id = sid
+            sq = db.query(Squad).filter(Squad.id == sid).first()
+            if sq and company_id is None:
+                company_id = sq.company_id
+    else:
+        st = {
+            "CO": "BATTALION",
+            "ANO": "CONTINGENT",
+            "JUO": "COMPANY",
+            "CADET_LEADER": "SQUAD",
+            "CADET": "SQUAD",
+        }.get(role_val, "SELF")
+        sid = str(
+            (squad_id if role_val in {"CADET", "CADET_LEADER"} else None)
+            or (company_id if role_val == "JUO" else None)
+            or (user.contingent_id if role_val == "ANO" else None)
+            or user.unit_id
+            or user.id
+        )
+
+    scope_name = "Unit"
+    if st == "BATTALION":
+        unit = db.query(Unit).filter(Unit.id == sid).first()
+        scope_name = unit.name if unit else "Battalion"
+    elif st == "CONTINGENT":
+        cont = db.query(Contingent).filter(Contingent.id == sid).first()
+        scope_name = cont.name if cont else "Contingent"
+    elif st == "COMPANY":
+        comp = db.query(Company).filter(Company.id == sid).first()
+        scope_name = comp.name if comp else "Company"
+    elif st == "SQUAD":
+        sq = db.query(Squad).filter(Squad.id == sid).first()
+        if sq:
+            comp_name = sq.company.name if sq.company else ""
+            scope_name = f"{comp_name} / {sq.name}" if comp_name else sq.name
+        else:
+            scope_name = "Squad"
+
+    return st, sid, scope_name, company_id, squad_id
+
+
+def _user_account_dict(db: Session, user: User) -> dict[str, Any]:
+    role_val = _role_str(user)
+    active_ra = (
+        db.query(RoleAssignment)
+        .filter(RoleAssignment.user_id == user.id, RoleAssignment.is_active.is_(True))
+        .order_by(RoleAssignment.created_at.desc())
+        .first()
+    )
+    st, sid, scope_name, company_id, squad_id = _resolve_scope_label(db, role_val, user, active_ra)
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "phone": user.phone,
+        "role": role_val,
+        "scope_type": st,
+        "scope_id": sid,
+        "scope_name": scope_name,
+        "unit_id": user.unit_id,
+        "contingent_id": user.contingent_id,
+        "company_id": company_id,
+        "squad_id": squad_id,
+        "is_active": bool(user.is_active),
+        "must_change_password": bool(user.must_change_password),
+        "mfa_enabled": bool(user.mfa_enabled),
+        "created_at": user.created_at,
+    }
+
+
+def _require_ano_contingent(actor: User, detail: str) -> str:
+    """Require an ANO actor to have a valid contingent_id, raising 403 otherwise."""
+    if not actor.contingent_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+    return str(actor.contingent_id)
+
+
+def _resolve_target_scope_for_provisioning(
+    db: Session,
+    actor: User,
+    actor_role: str,
+    payload: UserCreateRequest,
+) -> tuple[str, str | None, ScopeType, str, Company | None, Squad | None]:
+    """Validate and resolve (unit_id, contingent_id, scope_type, scope_id, company, squad)."""
+    target_role = payload.role
+
+    if target_role == Role.ANO:
+        if not payload.contingent_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="contingent_id is required when creating an ANO account.",
+            )
+        if payload.company_id or payload.squad_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="ANO accounts must be scoped strictly to a contingent.",
+            )
+        cont = db.query(Contingent).filter(Contingent.id == payload.contingent_id).first()
+        if not cont:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Contingent not found"
+            )
+        if str(cont.unit_id) != str(actor.unit_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot create an account for a contingent outside your unit.",
+            )
+        return cont.unit_id, cont.id, ScopeType.CONTINGENT, cont.id, None, None
+
+    if target_role == Role.JUO:
+        if not payload.company_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="company_id is required when creating a JUO account.",
+            )
+        if payload.squad_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="JUO accounts must be scoped to a company, not a squad.",
+            )
+        comp = resolve_company_scope(db, payload.company_id)
+        if str(comp.unit_id) != str(actor.unit_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot create an account for a company outside your unit.",
+            )
+        if payload.contingent_id and str(payload.contingent_id) != str(comp.contingent_id):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Selected company does not belong to the specified contingent.",
+            )
+        if actor_role == "ANO":
+            ano_cont_id = _require_ano_contingent(
+                actor,
+                "ANO account must be assigned to a contingent before provisioning accounts.",
+            )
+            if str(comp.contingent_id) != ano_cont_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="ANO can only create accounts within their assigned contingent.",
+                )
+        return comp.unit_id, comp.contingent_id, ScopeType.COMPANY, comp.id, comp, None
+
+    # CADET_LEADER or CADET -> assigned squad
+    if not payload.squad_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"squad_id is required when creating a {target_role.value} account.",
+        )
+    sq = resolve_squad_scope(db, payload.squad_id)
+    if str(sq.unit_id) != str(actor.unit_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot create an account for a squad outside your unit.",
+        )
+    if payload.company_id and str(payload.company_id) != str(sq.company_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Selected squad does not belong to the specified company.",
+        )
+    if payload.contingent_id and str(payload.contingent_id) != str(sq.contingent_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Selected squad does not belong to the specified contingent.",
+        )
+    if actor_role == "ANO":
+        ano_cont_id = _require_ano_contingent(
+            actor,
+            "ANO account must be assigned to a contingent before provisioning accounts.",
+        )
+        if str(sq.contingent_id) != ano_cont_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="ANO can only create accounts within their assigned contingent.",
+            )
+    return sq.unit_id, sq.contingent_id, ScopeType.SQUAD, sq.id, None, sq
+
+
+def provision_user(db: Session, actor: User, payload: UserCreateRequest) -> dict[str, Any]:
+    """Provision an ANO, JUO, CADET_LEADER, or CADET account within authorized org scope."""
+    actor_role = _role_str(actor)
+    allowed_roles = _PROVISIONABLE_ROLES_BY_ACTOR.get(actor_role, set())
+    if payload.role not in allowed_roles:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Role '{actor_role}' is not authorized to create '{payload.role.value}' accounts."
+            ),
+        )
+    if not actor.unit_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Actor account is not assigned to a unit.",
+        )
+    if actor_role == "ANO":
+        _require_ano_contingent(
+            actor,
+            "ANO account must be assigned to a contingent before provisioning accounts.",
+        )
+
+    unit_id, contingent_id, scope_type, scope_id, _comp, sq = (
+        _resolve_target_scope_for_provisioning(db, actor, actor_role, payload)
+    )
+
+    clean_email = payload.email.strip().lower()
+    if db.query(User).filter(func.lower(User.email) == clean_email).first():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with this email already exists.",
+        )
+
+    clean_cadet_no: str | None = None
+    if payload.role in {Role.CADET_LEADER, Role.CADET}:
+        if payload.cadet_no:
+            clean_cadet_no = payload.cadet_no.strip()
+        else:
+            prefix = "LDR" if payload.role == Role.CADET_LEADER else "CDT"
+            clean_cadet_no = f"{prefix}-{new_uuid()[:8].upper()}"
+        if db.query(CadetProfile).filter(CadetProfile.cadet_no == clean_cadet_no).first():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cadet number already exists.",
+            )
+
+    temp_password = secrets.token_urlsafe(14)
+
+    try:
+        new_user = User(
+            id=new_uuid(),
+            unit_id=unit_id,
+            contingent_id=contingent_id,
+            email=clean_email,
+            full_name=payload.full_name.strip(),
+            phone=payload.phone,
+            password_hash=hash_password(temp_password),
+            role=payload.role,
+            is_active=True,
+            must_change_password=True,
+            totp_secret=None,
+            mfa_enabled=False,
+        )
+        db.add(new_user)
+        db.flush()
+
+        db.add(
+            RoleAssignment(
+                id=new_uuid(),
+                unit_id=unit_id,
+                contingent_id=contingent_id,
+                user_id=new_user.id,
+                role=payload.role,
+                scope_type=scope_type,
+                scope_id=scope_id,
+                assigned_by_id=actor.id,
+                is_active=True,
+            )
+        )
+
+        if payload.role in {Role.CADET_LEADER, Role.CADET} and sq is not None and clean_cadet_no:
+            db.add(
+                CadetProfile(
+                    id=new_uuid(),
+                    unit_id=sq.unit_id,
+                    contingent_id=sq.contingent_id,
+                    company_id=sq.company_id,
+                    squad_id=sq.id,
+                    user_id=new_user.id,
+                    cadet_no=clean_cadet_no,
+                    rank=payload.rank or _DEFAULT_RANK_BY_ROLE[payload.role],
+                    division=payload.division or "SD",
+                )
+            )
+
+        db.add(
+            AuditLog(
+                id=new_uuid(),
+                unit_id=unit_id,
+                contingent_id=contingent_id,
+                actor_id=actor.id,
+                action="USER_ACCOUNT_CREATED",
+                entity_type="User",
+                entity_id=new_user.id,
+                after_data={
+                    "email": clean_email,
+                    "role": payload.role.value,
+                    "scope_type": scope_type.value,
+                    "scope_id": scope_id,
+                    "must_change_password": True,
+                },
+                reason=f"Provisioned {payload.role.value} account",
+            )
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Account conflicts with an existing email or cadet number.",
+        ) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(new_user)
+    return {
+        "user": _user_account_dict(db, new_user),
+        "temporary_password": temp_password,
+    }
+
+
+def list_user_accounts(db: Session, actor: User) -> list[dict[str, Any]]:
+    """List user accounts visible within CO's unit or ANO's contingent."""
+    actor_role = _role_str(actor)
+    if actor_role not in {"CO", "ANO"} or not actor.unit_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only CO or ANO can view unit user accounts.",
+        )
+    query = db.query(User).filter(User.unit_id == actor.unit_id)
+    if actor_role == "ANO":
+        ano_cont_id = _require_ano_contingent(
+            actor,
+            "ANO account must be assigned to a contingent to list accounts.",
+        )
+        query = query.filter(
+            User.role.in_([Role.ANO, Role.JUO, Role.CADET_LEADER, Role.CADET]),
+            User.contingent_id == ano_cont_id,
+        )
+    users = query.order_by(User.created_at.desc()).all()
+    return [_user_account_dict(db, u) for u in users]
+
+
+def list_exam_resources(
+    db: Session,
+    level: str | None = None,
+    unit_id: str | None = None,
+) -> list[dict[str, Any]]:
     query = db.query(ExamResource)
+    if unit_id:
+        query = query.filter(ExamResource.unit_id == unit_id)
     if level:
         try:
             lvl = ExamLevel(level.upper())
@@ -738,6 +1235,10 @@ def list_exam_resources(db: Session, level: str | None = None) -> list[dict[str,
 def create_exam_resource(
     db: Session, actor: User, payload: ExamResourceCreateRequest
 ) -> dict[str, Any]:
+    if _role_str(actor) == "ANO":
+        require_ano_contingent(
+            actor, "Forbidden: ANO account cannot add exam resources without a contingent."
+        )
     er = ExamResource(
         id=new_uuid(),
         unit_id=actor.unit_id,
@@ -822,20 +1323,33 @@ def list_audit_logs(
     query = db.query(AuditLog)
     if user.unit_id:
         query = query.filter(AuditLog.unit_id == user.unit_id)
-    if role_val == "ANO" and user.contingent_id:
+    if role_val == "ANO":
+        require_ano_contingent(
+            user, "Forbidden: ANO account cannot view audit logs without a contingent."
+        )
         query = query.filter(AuditLog.contingent_id == user.contingent_id)
 
     if cursor:
         try:
-            cursor_dt = datetime.fromisoformat(cursor)
-            query = query.filter(AuditLog.created_at < cursor_dt)
+            if "|" in cursor:
+                ts_part, id_part = cursor.split("|", 1)
+                cursor_dt = datetime.fromisoformat(ts_part)
+                query = query.filter(
+                    (AuditLog.created_at < cursor_dt)
+                    | ((AuditLog.created_at == cursor_dt) & (AuditLog.id < id_part))
+                )
+            else:
+                cursor_dt = datetime.fromisoformat(cursor)
+                query = query.filter(AuditLog.created_at < cursor_dt)
         except ValueError:
             pass
 
-    rows = query.order_by(AuditLog.created_at.desc()).limit(limit + 1).all()
+    rows = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(limit + 1).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    next_cursor = rows[-1].created_at.isoformat() if has_more and rows else None
+    next_cursor = (
+        f"{rows[-1].created_at.isoformat()}|{rows[-1].id}" if has_more and rows else None
+    )
 
     items = []
     for row in rows:
@@ -861,9 +1375,7 @@ def list_audit_logs(
 def get_bell_counts(db: Session, user: User) -> dict[str, int]:
     """Compute real unread_notices and pending_actions for the authenticated user."""
     role_val = _role_str(user)
-    user_cp = getattr(user, "cadet_profile", None)
-    user_squad_id = user_cp.squad_id if user_cp else None
-    user_company_id = user_cp.company_id if user_cp else None
+    user_company_id, user_squad_id = _get_assigned_scope_ids(user)
 
     notices_q = db.query(Notice)
     if user.unit_id:
@@ -876,19 +1388,31 @@ def get_bell_counts(db: Session, user: User) -> dict[str, int]:
             if hasattr(n.target_scope_type, "value")
             else str(n.target_scope_type)
         )
-        if st == "BATTALION" or n.is_public:
+        if st == "BATTALION":
             visible_notice_ids.append(n.id)
-        elif st == "CONTINGENT" and (
-            not user.contingent_id or n.target_scope_id == user.contingent_id
-        ):
+        elif st == "CONTINGENT" and user.contingent_id and n.target_scope_id == user.contingent_id:
             visible_notice_ids.append(n.id)
         elif st == "COMPANY" and (
-            role_val in ("ANO", "CO") or n.target_scope_id == user_company_id
+            (role_val == "CO")
+            or (
+                role_val == "ANO"
+                and user.contingent_id
+                and n.contingent_id == user.contingent_id
+            )
+            or (user_company_id and n.target_scope_id == user_company_id)
         ):
             visible_notice_ids.append(n.id)
         elif st == "SQUAD" and (
-            role_val in ("JUO", "ANO", "CO") or n.target_scope_id == user_squad_id
+            (role_val == "CO")
+            or (
+                role_val == "ANO"
+                and user.contingent_id
+                and n.contingent_id == user.contingent_id
+            )
+            or (user_squad_id and n.target_scope_id == user_squad_id)
         ):
+            visible_notice_ids.append(n.id)
+        elif role_val == "CO":
             visible_notice_ids.append(n.id)
 
     read_ids = {
@@ -914,21 +1438,25 @@ def get_bell_counts(db: Session, user: User) -> dict[str, int]:
             )
             .count()
         )
-    elif role_val == "JUO":
-        sheet_q = db.query(AttendanceSheet).filter(AttendanceSheet.status == SheetStatus.SUBMITTED)
-        leave_q = db.query(LeaveRequest).filter(LeaveRequest.status == LeaveStatus.PENDING_JUO)
-        if user_company_id:
-            sheet_q = sheet_q.filter(AttendanceSheet.company_id == user_company_id)
-            leave_q = leave_q.filter(LeaveRequest.company_id == user_company_id)
-        pending_actions += sheet_q.count() + leave_q.count()
-    elif role_val == "ANO":
+    elif role_val == "JUO" and user_company_id:
         sheet_q = db.query(AttendanceSheet).filter(
-            AttendanceSheet.status == SheetStatus.JUO_REVIEWED
+            AttendanceSheet.company_id == user_company_id,
+            AttendanceSheet.status == SheetStatus.SUBMITTED,
         )
-        leave_q = db.query(LeaveRequest).filter(LeaveRequest.status == LeaveStatus.PENDING_ANO)
-        if user.contingent_id:
-            sheet_q = sheet_q.filter(AttendanceSheet.contingent_id == user.contingent_id)
-            leave_q = leave_q.filter(LeaveRequest.contingent_id == user.contingent_id)
+        leave_q = db.query(LeaveRequest).filter(
+            LeaveRequest.company_id == user_company_id,
+            LeaveRequest.status == LeaveStatus.PENDING_JUO,
+        )
+        pending_actions += sheet_q.count() + leave_q.count()
+    elif role_val == "ANO" and user.contingent_id:
+        sheet_q = db.query(AttendanceSheet).filter(
+            AttendanceSheet.contingent_id == user.contingent_id,
+            AttendanceSheet.status == SheetStatus.JUO_REVIEWED,
+        )
+        leave_q = db.query(LeaveRequest).filter(
+            LeaveRequest.contingent_id == user.contingent_id,
+            LeaveRequest.status == LeaveStatus.PENDING_ANO,
+        )
         pending_actions += sheet_q.count() + leave_q.count()
     elif role_val == "CO":
         leave_q = db.query(LeaveRequest).filter(

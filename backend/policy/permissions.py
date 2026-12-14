@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from database.models import User
+from database.models import Company, Contingent, Squad, User
 from fastapi import Depends, HTTPException, status
 
 from core.dependencies import get_current_user
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 
 class AuthorizationError(HTTPException):
@@ -24,6 +27,40 @@ def _match_id(a: Any, b: Any) -> bool:
     return str(a) == str(b)
 
 
+def _get_assigned_scope_ids(user: User) -> tuple[str | None, str | None]:
+    """Return (company_id, squad_id) from active RoleAssignment or CadetProfile."""
+    user_role = user.role.value if hasattr(user.role, "value") else str(user.role)
+    ra_company_id = None
+    ra_squad_id = None
+    for ra in getattr(user, "role_assignments", None) or []:
+        if not getattr(ra, "is_active", False):
+            continue
+        st = ra.scope_type.value if hasattr(ra.scope_type, "value") else str(ra.scope_type)
+        if st == "COMPANY" and ra_company_id is None:
+            ra_company_id = ra.scope_id
+        elif st == "SQUAD" and ra_squad_id is None:
+            ra_squad_id = ra.scope_id
+
+    cadet_prof = getattr(user, "cadet_profile", None)
+    cp_company_id = getattr(cadet_prof, "company_id", None) or getattr(user, "company_id", None)
+    cp_squad_id = getattr(cadet_prof, "squad_id", None) or getattr(user, "squad_id", None)
+
+    if user_role == "JUO":
+        company_id = ra_company_id or cp_company_id
+        squad_id = cp_squad_id or ra_squad_id
+    elif user_role in ("Leader", "CADET_LEADER"):
+        squad_id = ra_squad_id or cp_squad_id
+        company_id = cp_company_id or ra_company_id
+    else:
+        company_id = cp_company_id or ra_company_id
+        squad_id = cp_squad_id or ra_squad_id
+
+    return (
+        str(company_id) if company_id is not None else None,
+        str(squad_id) if squad_id is not None else None,
+    )
+
+
 def check_scope(
     user: User,
     target_unit_id: Any | None = None,
@@ -35,14 +72,14 @@ def check_scope(
     """Validate whether the user's role and assignment grant access to the specified target.
 
     Rules per CADENCE operational hierarchy:
-    - CO and ANO have unit-wide / contingent-wide authority.
+    - CO has battalion/unit-wide authority.
+    - ANO has authority strictly confined to their assigned contingent (fails closed if unassigned).
     - JUO has supervisory access within their assigned company/squads.
     - Cadet Leader has access strictly confined to their assigned squad.
     - Cadet has access strictly confined to their own cadet records.
     """
     user_role = user.role.value if hasattr(user.role, "value") else str(user.role)
-    cadet_prof = getattr(user, "cadet_profile", None)
-    user_squad_id = getattr(cadet_prof, "squad_id", getattr(user, "squad_id", None))
+    user_company_id, user_squad_id = _get_assigned_scope_ids(user)
 
     # CO: Battalion/unit-wide authority
     if user_role in ("CO", "BATTALION"):
@@ -50,27 +87,54 @@ def check_scope(
             return _match_id(user.unit_id, target_unit_id)
         return True
 
-    # ANO: Unit-wide administrative authority
+    # ANO: Contingent-scoped administrative authority (fail closed if contingent_id is missing)
     if user_role == "ANO":
-        if target_unit_id is not None and user.unit_id is not None:
-            return _match_id(user.unit_id, target_unit_id)
+        if not user.unit_id or not user.contingent_id:
+            return False
+        if target_unit_id is not None and not _match_id(user.unit_id, target_unit_id):
+            return False
+        if (
+            target_contingent_id is not None
+            or target_company_id is not None
+            or target_squad_id is not None
+        ):
+            if target_contingent_id is None:
+                return False
+            return _match_id(user.contingent_id, target_contingent_id)
         return True
 
-    # JUO: Operational supervisor within company/squad
+    # JUO: Operational supervisor across all squads in their assigned company
     if user_role == "JUO":
-        if target_unit_id is not None and user.unit_id is not None:
-            if not _match_id(user.unit_id, target_unit_id):
+        if target_unit_id is not None and not _match_id(user.unit_id, target_unit_id):
+            return False
+        if (
+            target_company_id is not None
+            or target_squad_id is not None
+            or target_cadet_id is not None
+        ):
+            if not user.unit_id or not user_company_id:
                 return False
-        if target_squad_id is not None and user_squad_id is not None:
-            return _match_id(user_squad_id, target_squad_id)
+            if target_company_id is not None:
+                return _match_id(user_company_id, target_company_id)
+            if target_squad_id is not None:
+                if user_squad_id is not None:
+                    return _match_id(user_squad_id, target_squad_id)
+                return False
         return True
 
-    # Leader: Squad-level access
+    # Leader: Squad-level access (fail closed if squad_id is missing for scoped resources)
     if user_role in ("Leader", "CADET_LEADER"):
-        if target_unit_id is not None and user.unit_id is not None:
-            if not _match_id(user.unit_id, target_unit_id):
+        if target_unit_id is not None and not _match_id(user.unit_id, target_unit_id):
+            return False
+        if (
+            target_squad_id is not None
+            or target_company_id is not None
+            or target_cadet_id is not None
+        ):
+            if not user.unit_id or not user_squad_id:
                 return False
-        if target_squad_id is not None and user_squad_id is not None:
+            if target_squad_id is None:
+                return False
             return _match_id(user_squad_id, target_squad_id)
         return True
 
@@ -103,6 +167,81 @@ def enforce_scope(
         raise AuthorizationError(detail="Forbidden: Access outside assigned scope denied.")
 
 
+def require_ano_contingent(
+    user: User,
+    detail: str = "Forbidden: ANO account has no assigned contingent.",
+) -> str | None:
+    """Fail closed if an ANO lacks a unit or contingent assignment."""
+    user_role = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if user_role == "ANO" and (not user.unit_id or not user.contingent_id):
+        raise AuthorizationError(detail=detail)
+    return user.contingent_id
+
+
+def require_juo_company(
+    user: User,
+    detail: str = "Forbidden: JUO account has no assigned company.",
+) -> str:
+    """Fail closed if a JUO lacks a unit or company assignment."""
+    company_id, _ = _get_assigned_scope_ids(user)
+    if not user.unit_id or not company_id:
+        raise AuthorizationError(detail=detail)
+    return company_id
+
+
+def require_leader_squad(
+    user: User,
+    detail: str = "Forbidden: Leader account has no assigned squad.",
+) -> str:
+    """Fail closed if a Leader lacks a unit or squad assignment."""
+    _, squad_id = _get_assigned_scope_ids(user)
+    if not user.unit_id or not squad_id:
+        raise AuthorizationError(detail=detail)
+    return squad_id
+
+
+def resolve_company_scope(db: Session, company_id: str) -> Company:
+    """Resolve a Company from DB and validate its Company -> Contingent -> Unit hierarchy."""
+    company = db.query(Company).filter(Company.id == company_id).first()
+    if not company:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found")
+    contingent = (
+        db.query(Contingent).filter(Contingent.id == company.contingent_id).first()
+        if company.contingent_id
+        else None
+    )
+    if (
+        not contingent
+        or not company.unit_id
+        or str(company.unit_id) != str(contingent.unit_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Inconsistent company contingent hierarchy",
+        )
+    return company
+
+
+def resolve_squad_scope(db: Session, squad_id: str) -> Squad:
+    """Resolve a Squad from DB and validate its Squad -> Company -> Contingent -> Unit chain."""
+    squad = db.query(Squad).filter(Squad.id == squad_id).first()
+    if not squad:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Squad not found")
+    company = resolve_company_scope(db, squad.company_id) if squad.company_id else None
+    if (
+        not company
+        or not squad.unit_id
+        or not squad.contingent_id
+        or str(squad.unit_id) != str(company.unit_id)
+        or str(squad.contingent_id) != str(company.contingent_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Inconsistent squad organization hierarchy",
+        )
+    return squad
+
+
 def can(user: User, action: str, resource: Any = None) -> bool:
     """Determine if a user has permission to perform an action on an optional resource.
 
@@ -125,6 +264,7 @@ def can(user: User, action: str, resource: Any = None) -> bool:
         "leave.cancel": {"Cadet", "CADET", "Leader", "CADET_LEADER", "JUO"},
         "notice.publish": {"JUO", "ANO", "CO"},
         "roster.manage": {"ANO", "CO"},
+        "user.manage": {"ANO", "CO"},
         "rank.assign": {"ANO", "CO"},
         "report.export": {"JUO", "ANO", "CO"},
         "audit.view": {"ANO", "CO"},

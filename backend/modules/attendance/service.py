@@ -1,6 +1,7 @@
 """Attendance management service implementing state transitions and audit logging."""
 
 from datetime import datetime
+from typing import Any
 
 from database.base import new_uuid, utc_now
 from database.models import (
@@ -29,12 +30,35 @@ from modules.attendance.schemas import (
     ReviewAttendanceRequest,
     SubmitAttendanceRequest,
 )
-from policy.permissions import enforce_scope
+from policy.permissions import (
+    _get_assigned_scope_ids,
+    enforce_scope,
+    require_juo_company,
+)
 
 
 def _get_user_squad_id(user: User) -> str | None:
-    cadet_prof = getattr(user, "cadet_profile", None)
-    return getattr(cadet_prof, "squad_id", getattr(user, "squad_id", None))
+    _, squad_id = _get_assigned_scope_ids(user)
+    return squad_id
+
+
+def parse_attendance_status(raw_status: Any) -> AttendanceStatus:
+    """Validate and normalize an attendance status, rejecting invalid values with 422."""
+    if isinstance(raw_status, AttendanceStatus):
+        return raw_status
+    raw_str = str(raw_status or "").strip().upper()
+    if raw_str == "ON_LEAVE":
+        raw_str = "LEAVE"
+    try:
+        return AttendanceStatus(raw_str)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Invalid attendance status '{raw_status}'. "
+                "Allowed values: PRESENT, ABSENT, LATE, LEAVE."
+            ),
+        ) from exc
 
 
 def _resolve_contingent_id(db: Session, unit_id: str, squad_id: str | None = None) -> str:
@@ -94,17 +118,139 @@ def _find_sheet_and_parade(
     )
 
 
+def _validate_squad_consistency(db: Session, squad: Squad) -> None:
+    """Verify that a Squad has consistent unit, contingent, and company references."""
+    if not squad.unit_id or not squad.contingent_id or not squad.company_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Squad has invalid or incomplete organizational scope",
+        )
+    company = db.query(Company).filter(Company.id == str(squad.company_id)).first()
+    if (
+        not company
+        or str(company.unit_id) != str(squad.unit_id)
+        or str(company.contingent_id) != str(squad.contingent_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Squad has inconsistent company or contingent assignment",
+        )
+
+
+def _enforce_sheet_scope(
+    db: Session,
+    user: User,
+    parade: Parade,
+    sheet: AttendanceSheet,
+) -> None:
+    """Resolve and enforce unit/contingent/company/squad scope for an attendance sheet."""
+    unit_id = sheet.unit_id or parade.unit_id
+    squad_id = sheet.squad_id
+    contingent_id = sheet.contingent_id
+    company_id = sheet.company_id
+
+    squad = db.query(Squad).filter(Squad.id == str(squad_id)).first() if squad_id else None
+    if squad is not None:
+        _validate_squad_consistency(db, squad)
+        if unit_id and str(squad.unit_id) != str(unit_id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Attendance sheet unit does not match squad unit",
+            )
+        if contingent_id is None:
+            contingent_id = squad.contingent_id
+        elif str(contingent_id) != str(squad.contingent_id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Attendance sheet contingent does not match squad contingent",
+            )
+        if company_id is None:
+            company_id = squad.company_id
+        elif str(company_id) != str(squad.company_id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Attendance sheet company does not match squad company",
+            )
+    elif contingent_id is None:
+        contingent_id = parade.contingent_id
+
+    if not unit_id or not contingent_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Attendance sheet has missing or inconsistent contingent scope",
+        )
+
+    enforce_scope(
+        user,
+        target_unit_id=unit_id,
+        target_contingent_id=contingent_id,
+        target_company_id=company_id,
+        target_squad_id=squad_id,
+    )
+
+
 def create_parade(
     db: Session,
     user: User,
     data: ParadeCreateRequest,
 ) -> ParadeResponse:
     """Create a new parade or attendance session in DRAFT status."""
-    enforce_scope(user, target_unit_id=user.unit_id, target_squad_id=data.squad_id)
+    squad: Squad | None = None
+    if data.squad_id:
+        squad = db.query(Squad).filter(Squad.id == str(data.squad_id)).first()
+        if not squad:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Squad not found",
+            )
+        _validate_squad_consistency(db, squad)
+        enforce_scope(
+            user,
+            target_unit_id=squad.unit_id,
+            target_contingent_id=squad.contingent_id,
+            target_company_id=squad.company_id,
+            target_squad_id=squad.id,
+        )
+    else:
+        user_squad_id = _get_user_squad_id(user)
+        user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+        if user_squad_id:
+            squad = db.query(Squad).filter(Squad.id == str(user_squad_id)).first()
+        elif user.unit_id:
+            squad_q = db.query(Squad).filter(Squad.unit_id == str(user.unit_id))
+            if user_role_val == "JUO":
+                juo_comp_id = require_juo_company(
+                    user, "Forbidden: JUO account has no assigned company."
+                )
+                squad_q = squad_q.filter(Squad.company_id == juo_comp_id)
+            elif user.contingent_id:
+                squad_q = squad_q.filter(Squad.contingent_id == str(user.contingent_id))
+            squad = squad_q.order_by(Squad.name.asc()).first()
 
-    contingent_id = user.contingent_id or _resolve_contingent_id(
-        db, str(user.unit_id), data.squad_id
-    )
+        if not squad:
+            enforce_scope(
+                user,
+                target_unit_id=user.unit_id,
+                target_contingent_id=user.contingent_id,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No valid squad found for parade session",
+            )
+        _validate_squad_consistency(db, squad)
+        enforce_scope(
+            user,
+            target_unit_id=squad.unit_id,
+            target_contingent_id=squad.contingent_id,
+            target_company_id=squad.company_id,
+            target_squad_id=squad.id,
+        )
+
+    unit_id = squad.unit_id
+    contingent_id = squad.contingent_id
+    company_id = squad.company_id
+    target_squad_id = squad.id
+
     parade_date = data.date.date() if isinstance(data.date, datetime) else data.date
     scheduled_at = (
         data.date
@@ -112,15 +258,9 @@ def create_parade(
         else datetime.combine(data.date, datetime.min.time())
     )
 
-    company_id = None
-    if data.squad_id:
-        squad = db.query(Squad).filter(Squad.id == str(data.squad_id)).first()
-        if squad:
-            company_id = squad.company_id
-
     parade = Parade(
         id=new_uuid(),
-        unit_id=user.unit_id,
+        unit_id=unit_id,
         contingent_id=contingent_id,
         company_id=company_id,
         title=data.title,
@@ -131,21 +271,11 @@ def create_parade(
     db.add(parade)
     db.flush()
 
-    # Create AttendanceSheet in DRAFT
-    target_squad_id = str(data.squad_id) if data.squad_id else None
-    if not target_squad_id:
-        squad = db.query(Squad).filter(Squad.unit_id == user.unit_id).first()
-        target_squad_id = squad.id if squad else new_uuid()
-
-    if not company_id:
-        squad = db.query(Squad).filter(Squad.id == target_squad_id).first()
-        company_id = squad.company_id if squad else new_uuid()
-
     sheet = AttendanceSheet(
         id=new_uuid(),
-        unit_id=user.unit_id,
+        unit_id=unit_id,
         contingent_id=contingent_id,
-        company_id=company_id or new_uuid(),
+        company_id=company_id,
         parade_id=parade.id,
         squad_id=target_squad_id,
         status=SheetStatus.DRAFT,
@@ -156,7 +286,7 @@ def create_parade(
     # Transaction-consistent audit record
     audit = AuditLog(
         id=new_uuid(),
-        unit_id=user.unit_id,
+        unit_id=unit_id,
         contingent_id=contingent_id,
         actor_id=user.id,
         action="ATTENDANCE_SESSION_CREATED",
@@ -187,15 +317,33 @@ def get_parades(
     status_filter: str | None = None,
 ) -> list[ParadeResponse]:
     """List parades filtered by user scope and optional status."""
+    user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if user_role_val == "ANO" and not user.contingent_id:
+        return []
+
     query = db.query(Parade).filter(Parade.unit_id == user.unit_id)
+    juo_comp_id: str | None = None
+    if user_role_val == "JUO":
+        juo_comp_id = require_juo_company(
+            user, "Forbidden: JUO account has no assigned company."
+        )
+        query = query.filter(
+            (Parade.company_id.is_(None)) | (Parade.company_id == juo_comp_id)
+        )
+    elif user_role_val == "ANO" and user.contingent_id:
+        query = query.filter(Parade.contingent_id == str(user.contingent_id))
     parades = query.order_by(Parade.parade_date.desc()).all()
 
-    user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
     user_squad = _get_user_squad_id(user)
 
     responses = []
     for p in parades:
-        sheet = db.query(AttendanceSheet).filter(AttendanceSheet.parade_id == p.id).first()
+        sheet_q = db.query(AttendanceSheet).filter(AttendanceSheet.parade_id == p.id)
+        if user_role_val == "JUO" and juo_comp_id:
+            sheet_q = sheet_q.filter(AttendanceSheet.company_id == juo_comp_id)
+        sheet = sheet_q.first()
+        if user_role_val == "JUO" and not sheet and p.company_id != juo_comp_id:
+            continue
         status_val = sheet.status.value if sheet else "DRAFT"
 
         if status_filter and status_val != status_filter:
@@ -238,7 +386,7 @@ def get_parade_detail(
                 detail="Forbidden: Parade is outside your assigned unit/squad",
             )
     else:
-        enforce_scope(user, target_unit_id=parade.unit_id, target_squad_id=sheet.squad_id)
+        _enforce_sheet_scope(db, user, parade, sheet)
 
     records = db.query(AttendanceRecord).filter(AttendanceRecord.sheet_id == sheet.id).all()
 
@@ -295,6 +443,7 @@ def submit_squad_attendance(
 ) -> ParadeDetailResponse:
     """Submit squad-level attendance entries (DRAFT/SUBMITTED -> SUBMITTED)."""
     parade, sheet = _find_sheet_and_parade(db, parade_id)
+    _enforce_sheet_scope(db, user, parade, sheet)
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
     user_squad = _get_user_squad_id(user)
@@ -334,14 +483,20 @@ def submit_squad_attendance(
                 detail=f"Cadet ID {item.cadet_id} does not exist",
             )
 
-        # Leader scope: verify cadet belongs to leader's squad
-        if user_role_val in ("Leader", "CADET_LEADER") and user_squad:
-            if cadet_prof.squad_id != user_squad:
-                c_name = cadet_prof.user.full_name if cadet_prof.user else "Cadet"
+        # Squad scope: every submitted record must belong to the sheet's squad
+        if str(cadet_prof.squad_id) != str(sheet.squad_id) or str(cadet_prof.unit_id) != str(
+            sheet.unit_id
+        ):
+            c_name = cadet_prof.user.full_name if cadet_prof.user else "Cadet"
+            if user_role_val in ("Leader", "CADET_LEADER"):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"Cadet {c_name} does not belong to your squad",
                 )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cadet {c_name} does not belong to this sheet's squad",
+            )
 
         if cadet_prof.id in existing_cadet_ids:
             raise HTTPException(
@@ -349,16 +504,7 @@ def submit_squad_attendance(
                 detail=f"Duplicate attendance record for cadet ID {item.cadet_id}",
             )
 
-        # Normalize status string to AttendanceStatus
-        status_str = item.status.upper()
-        if status_str in ("ON_LEAVE", "LEAVE"):
-            att_status = AttendanceStatus.LEAVE
-        elif status_str in ("ABSENT",):
-            att_status = AttendanceStatus.ABSENT
-        elif status_str in ("LATE",):
-            att_status = AttendanceStatus.LATE
-        else:
-            att_status = AttendanceStatus.PRESENT
+        att_status = parse_attendance_status(item.status)
 
         record = AttendanceRecord(
             id=new_uuid(),
@@ -406,6 +552,7 @@ def review_attendance(
 ) -> ParadeResponse:
     """Transition parade attendance: SUBMITTED -> JUO_REVIEWED."""
     parade, sheet = _find_sheet_and_parade(db, parade_id)
+    _enforce_sheet_scope(db, user, parade, sheet)
 
     if sheet.status != SheetStatus.SUBMITTED:
         raise HTTPException(
@@ -455,6 +602,7 @@ def approve_attendance(
 ) -> ParadeResponse:
     """Transition parade attendance: JUO_REVIEWED -> ANO_APPROVED."""
     parade, sheet = _find_sheet_and_parade(db, parade_id)
+    _enforce_sheet_scope(db, user, parade, sheet)
 
     if sheet.status != SheetStatus.JUO_REVIEWED:
         raise HTTPException(
@@ -503,6 +651,7 @@ def lock_attendance(
 ) -> ParadeResponse:
     """Transition parade attendance: ANO_APPROVED -> LOCKED."""
     parade, sheet = _find_sheet_and_parade(db, parade_id)
+    _enforce_sheet_scope(db, user, parade, sheet)
 
     if sheet.status != SheetStatus.ANO_APPROVED:
         raise HTTPException(
@@ -552,6 +701,7 @@ def correct_attendance_record(
 ) -> AttendanceRecordResponse:
     """Apply an authorized correction to a locked/approved record with mandatory audit reason."""
     parade, sheet = _find_sheet_and_parade(db, parade_id)
+    _enforce_sheet_scope(db, user, parade, sheet)
     rid = str(record_id)
     record = (
         db.query(AttendanceRecord)
@@ -565,15 +715,8 @@ def correct_attendance_record(
         )
 
     prev_status = record.status.value if hasattr(record.status, "value") else str(record.status)
-    status_str = data.status.upper()
-    if status_str in ("ON_LEAVE", "LEAVE"):
-        record.status = AttendanceStatus.LEAVE
-    elif status_str in ("ABSENT",):
-        record.status = AttendanceStatus.ABSENT
-    elif status_str in ("LATE",):
-        record.status = AttendanceStatus.LATE
-    else:
-        record.status = AttendanceStatus.PRESENT
+    parsed_status = parse_attendance_status(data.status)
+    record.status = parsed_status
 
     if data.remarks:
         record.remarks = data.remarks
@@ -591,7 +734,7 @@ def correct_attendance_record(
         entity_type="AttendanceRecord",
         entity_id=record.id,
         before_data={"status": prev_status},
-        after_data={"status": data.status},
+        after_data={"status": parsed_status.value},
         reason=data.reason,
     )
     db.add(audit)
@@ -607,7 +750,7 @@ def correct_attendance_record(
         cadet_id=cadet_user.id if cadet_user else record.cadet_id,
         cadet_name=cadet_user.full_name if cadet_user else None,
         cadet_number=cadet_prof.cadet_no if cadet_prof else None,
-        status=data.status,
+        status=parsed_status.value,
         remarks=record.remarks,
         recorded_by_id=record.marked_by_id,
         updated_at=record.updated_at,

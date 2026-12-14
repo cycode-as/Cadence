@@ -10,6 +10,7 @@ from database.base import Base
 from database.bootstrap_admin import (
     BootstrapError,
     bootstrap_initial_admin,
+    resolve_production_database_url,
     run_interactive,
 )
 from database.models import (
@@ -164,3 +165,61 @@ def test_run_interactive_uses_getpass_and_aborts_before_prompt_if_nonempty():
             getpass_fn=lambda _: pytest.fail("Should not prompt password on non-empty DB"),
             session_factory=Session,
         )
+
+
+def test_missing_database_url_is_rejected(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(BootstrapError, match="DATABASE_URL is not set"):
+        resolve_production_database_url()
+
+    with pytest.raises(BootstrapError, match="DATABASE_URL is not set"):
+        run_interactive(
+            input_fn=lambda _: pytest.fail("Should not prompt when DATABASE_URL is missing"),
+            getpass_fn=lambda _: pytest.fail("Should not prompt when DATABASE_URL is missing"),
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "sqlite:///./cadence.db",
+        "sqlite:///:memory:",
+        "sqlite+pysqlite:///./backend/cadence.db",
+        "mysql+pymysql://user:secret@host:3306/cadence",
+        "not-a-valid-url",
+    ],
+)
+def test_sqlite_and_non_postgres_urls_are_rejected_without_leaking_credentials(
+    monkeypatch, bad_url
+):
+    monkeypatch.setenv("DATABASE_URL", bad_url)
+    with pytest.raises(BootstrapError) as exc_info:
+        resolve_production_database_url()
+    assert "secret" not in str(exc_info.value)
+
+    with pytest.raises(BootstrapError):
+        run_interactive(
+            database_url=bad_url,
+            input_fn=lambda _: pytest.fail("Should not prompt on invalid/SQLite URL"),
+            getpass_fn=lambda _: pytest.fail("Should not prompt on invalid/SQLite URL"),
+        )
+
+
+def test_local_dotenv_database_url_is_refused(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    dotenv_file = tmp_path / ".env"
+    dotenv_file.write_text(
+        "DATABASE_URL=postgresql://local:localpass@localhost:5432/local_db\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DATABASE_URL", "postgresql://local:localpass@localhost:5432/local_db")
+
+    with pytest.raises(BootstrapError, match="local .env file"):
+        resolve_production_database_url()
+
+    # Explicitly passed PostgreSQL URL is accepted and normalized
+    resolved = resolve_production_database_url(
+        "postgres://produser:prodpass@db.example.net:5432/cadence_prod"
+    )
+    assert resolved.startswith("postgresql")
+    assert "cadence_prod" in resolved

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pyotp
-from database.models import Role, User
+from database.base import new_uuid, utc_now
+from database.models import AuditLog, RefreshToken, Role, User
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from frontend.pages.common import ROLE_DASHBOARD_MAP, templates
@@ -34,6 +35,7 @@ from modules.auth.schemas import (
 from modules.auth.service import (
     OtpPurpose,
     authenticate_user,
+    build_totp_qr_data_uri,
     generate_otp,
     issue_tokens,
     revoke_tokens,
@@ -42,6 +44,7 @@ from modules.auth.service import (
     verify_and_enable_mfa,
     verify_otp,
 )
+from policy.permissions import enforce_scope, require_ano_contingent
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -310,6 +313,22 @@ async def change_password(
         current_user.password_hash = hash_password(new_pw)
         current_user.must_change_password = False
         db.add(current_user)
+        now = utc_now()
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == current_user.id, RefreshToken.revoked_at.is_(None)
+        ).update({"revoked_at": now})
+        db.add(
+            AuditLog(
+                id=new_uuid(),
+                unit_id=current_user.unit_id,
+                contingent_id=current_user.contingent_id,
+                actor_id=current_user.id,
+                action="PASSWORD_CHANGED",
+                entity_type="User",
+                entity_id=current_user.id,
+                after_data={"must_change_password": False},
+            )
+        )
         db.commit()
         return _render_auth_template(
             request,
@@ -336,6 +355,22 @@ async def change_password(
     current_user.password_hash = hash_password(payload.new_password)
     current_user.must_change_password = False
     db.add(current_user)
+    now = utc_now()
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == current_user.id, RefreshToken.revoked_at.is_(None)
+    ).update({"revoked_at": now})
+    db.add(
+        AuditLog(
+            id=new_uuid(),
+            unit_id=current_user.unit_id,
+            contingent_id=current_user.contingent_id,
+            actor_id=current_user.id,
+            action="PASSWORD_CHANGED",
+            entity_type="User",
+            entity_id=current_user.id,
+            after_data={"must_change_password": False},
+        )
+    )
     db.commit()
     return {"message": "Password updated successfully"}
 
@@ -348,8 +383,13 @@ def reset_password(
     current_user: User = Depends(require_roles(Role.CO, Role.ANO)),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    """Administrative password reset initiated by ANO or CO."""
-    target_id = user_id or str(payload.user_id)
+    """Administrative password reset initiated by ANO (contingent-scoped) or CO (unit-scoped)."""
+    target_id = user_id or (str(payload.user_id) if payload.user_id else None)
+    if not target_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="user_id is required",
+        )
     target_user = db.query(User).filter(User.id == target_id).first()
     if not target_user:
         raise HTTPException(
@@ -357,15 +397,57 @@ def reset_password(
             detail="User not found",
         )
 
-    if current_user.unit_id and target_user.unit_id != current_user.unit_id:
+    if not current_user.unit_id or str(target_user.unit_id) != str(current_user.unit_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Cannot reset password for a user outside your unit",
         )
 
+    actor_role = (
+        current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    )
+    target_role = (
+        target_user.role.value if hasattr(target_user.role, "value") else str(target_user.role)
+    )
+    if actor_role == "ANO":
+        require_ano_contingent(
+            current_user, "Forbidden: ANO account has no assigned contingent."
+        )
+        if target_role in {"CO", "ANO"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: ANO cannot reset CO or ANO account passwords.",
+            )
+        target_cp = getattr(target_user, "cadet_profile", None)
+        target_contingent_id = (
+            (target_cp.contingent_id if target_cp else None) or target_user.contingent_id
+        )
+        enforce_scope(
+            current_user,
+            target_unit_id=target_user.unit_id,
+            target_contingent_id=target_contingent_id,
+        )
+
     target_user.password_hash = hash_password(payload.new_password)
     target_user.must_change_password = True
     db.add(target_user)
+    now = utc_now()
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == target_user.id, RefreshToken.revoked_at.is_(None)
+    ).update({"revoked_at": now})
+    db.add(
+        AuditLog(
+            id=new_uuid(),
+            unit_id=target_user.unit_id,
+            contingent_id=target_user.contingent_id,
+            actor_id=current_user.id,
+            action="PASSWORD_RESET_BY_ADMIN",
+            entity_type="User",
+            entity_id=target_user.id,
+            after_data={"target_email": target_user.email, "must_change_password": True},
+            reason=f"Administrative password reset for {target_user.email}",
+        )
+    )
     db.commit()
     return {"message": f"Password reset successfully for user {target_user.email}"}
 
@@ -392,10 +474,19 @@ async def mfa_setup_confirm(
     try:
         verify_and_enable_mfa(db, user, code)
     except HTTPException as exc:
+        qr_data_uri = (
+            build_totp_qr_data_uri(user.email, user.totp_secret)[1]
+            if user.totp_secret
+            else ""
+        )
         return _render_auth_template(
             request,
             "auth/mfa_setup.html",
-            {"secret_key": user.totp_secret, "error_message": exc.detail},
+            {
+                "secret_key": user.totp_secret,
+                "qr_data_uri": qr_data_uri,
+                "error_message": exc.detail,
+            },
             status_code=422,
         )
 

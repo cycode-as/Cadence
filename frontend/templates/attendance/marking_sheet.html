@@ -16,52 +16,9 @@
   <div class="grid gap-6">
     <div class="cadence-card p-6" id="sheet-{{ sheet.id }}">
       <form id="sheet-form-{{ sheet.id }}">
-      <div class="overflow-x-auto">
-        <table class="table table-zebra w-full">
-          <thead>
-            <tr>
-              <th>Cadet No</th>
-              <th>Name</th>
-              <th>Rank</th>
-              <th>Status</th>
-              <th>Remark</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for record in sheet.records %}
-            <tr>
-              <td class="font-mono text-xs">{{ record.cadet_no }}</td>
-              <td class="font-medium">{{ record.full_name }}</td>
-              <td><span class="badge badge-sm badge-outline">{{ record.rank }}</span></td>
-              <td>
-                <select
-                  name="status_{{ record.cadet_user_id }}"
-                  class="select select-sm select-bordered"
-                  {% if 'EDIT' not in allowed_actions %}disabled{% endif %}
-                  aria-label="Attendance status for {{ record.full_name }}"
-                >
-                  <option value="PRESENT" {% if record.status == 'PRESENT' %}selected{% endif %}>Present</option>
-                  <option value="ABSENT" {% if record.status == 'ABSENT' %}selected{% endif %}>Absent</option>
-                  <option value="LATE" {% if record.status == 'LATE' %}selected{% endif %}>Late</option>
-                  <option value="LEAVE" {% if record.status == 'LEAVE' %}selected{% endif %}>On Leave</option>
-                </select>
-              </td>
-              <td>
-                <input
-                  type="text"
-                  name="remark_{{ record.cadet_user_id }}"
-                  value="{{ record.remark | default('') }}"
-                  placeholder="Optional"
-                  class="input input-sm input-bordered w-full max-w-xs"
-                  {% if 'EDIT' not in allowed_actions %}disabled{% endif %}
-                  aria-label="Remark for {{ record.full_name }}"
-                />
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+        {% set entity_id = sheet.id %}
+        {% set records = sheet.records %}
+        {% include "fragments/attendance/sheet_body.html" %}
       </form>
 
       {% if 'EDIT' in allowed_actions or 'SUBMIT' in allowed_actions %}
@@ -73,6 +30,8 @@
           class="btn btn-outline"
           hx-put="/api/attendance/sheets/{{ sheet.id }}/records"
           hx-include="#sheet-form-{{ sheet.id }}"
+          hx-target="#sheet-body-{{ sheet.id }}"
+          hx-swap="outerHTML"
           hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
         >
           Save Draft

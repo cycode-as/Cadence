@@ -1,0 +1,286 @@
+{% extends "base.html" %}
+{% block title %}Account Management — CADENCE{% endblock %}
+{% block content %}
+<div class="container mx-auto px-4 py-6 max-w-6xl space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Account Management &amp; Provisioning</h1>
+      <p class="text-sm text-[var(--cadence-muted)] mt-1">
+        Create scoped officer and cadet accounts with one-time temporary passwords.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="/admin/roster" class="btn btn-sm btn-outline">Roster</a>
+      <a href="/admin/audit" class="btn btn-sm btn-outline">Audit Log</a>
+    </div>
+  </div>
+
+  <!-- Organization Structure Setup (needed when unit has no contingents/companies/squads yet) -->
+  <section class="cadence-card p-5" aria-labelledby="org-setup-heading">
+    <details {% if (contingents | length == 0) or (companies | length == 0) or (squads | length == 0) %}open{% endif %}>
+      <summary id="org-setup-heading" class="cursor-pointer font-bold text-base select-none flex items-center justify-between">
+        <span>Organization Structure Setup (Contingents, Companies &amp; Squads)</span>
+        <span class="text-xs font-normal text-[var(--cadence-muted)]">
+          {{ contingents | length }} Contingents &middot; {{ companies | length }} Companies &middot; {{ squads | length }} Squads
+        </span>
+      </summary>
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        {% if is_co %}
+        <form
+          hx-post="/api/org/contingents"
+          hx-target="#org-setup-result"
+          hx-swap="innerHTML"
+          hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+          class="border border-[var(--cadence-border)] rounded-lg p-3 space-y-2.5"
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <div class="font-semibold text-sm">1. Create Contingent (CO)</div>
+          <input
+            type="text"
+            name="name"
+            required
+            minlength="2"
+            maxlength="120"
+            placeholder="e.g., Alpha Contingent"
+            aria-label="Contingent name"
+            class="input input-bordered input-sm w-full"
+          />
+          <button type="submit" class="btn btn-xs btn-cadence w-full">Add Contingent</button>
+        </form>
+        {% endif %}
+
+        <form
+          hx-post="/api/org/companies"
+          hx-target="#org-setup-result"
+          hx-swap="innerHTML"
+          hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+          class="border border-[var(--cadence-border)] rounded-lg p-3 space-y-2.5"
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <div class="font-semibold text-sm">2. Create Company</div>
+          <select name="parent_id" required aria-label="Parent contingent" class="select select-bordered select-sm w-full">
+            <option value="">Select Contingent...</option>
+            {% for c in contingents %}
+            <option value="{{ c.id }}">{{ c.name }}</option>
+            {% endfor %}
+          </select>
+          <input
+            type="text"
+            name="name"
+            required
+            minlength="2"
+            maxlength="120"
+            placeholder="e.g., Company Alpha"
+            aria-label="Company name"
+            class="input input-bordered input-sm w-full"
+          />
+          <button type="submit" class="btn btn-xs btn-cadence w-full" {% if contingents | length == 0 %}disabled{% endif %}>Add Company</button>
+        </form>
+
+        <form
+          hx-post="/api/org/squads"
+          hx-target="#org-setup-result"
+          hx-swap="innerHTML"
+          hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+          class="border border-[var(--cadence-border)] rounded-lg p-3 space-y-2.5"
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <div class="font-semibold text-sm">3. Create Squad</div>
+          <select name="parent_id" required aria-label="Parent company" class="select select-bordered select-sm w-full">
+            <option value="">Select Company...</option>
+            {% for cp in companies %}
+            <option value="{{ cp.id }}">{{ cp.contingent_name }} / {{ cp.name }}</option>
+            {% endfor %}
+          </select>
+          <input
+            type="text"
+            name="name"
+            required
+            minlength="2"
+            maxlength="120"
+            placeholder="e.g., Squad 1"
+            aria-label="Squad name"
+            class="input input-bordered input-sm w-full"
+          />
+          <button type="submit" class="btn btn-xs btn-cadence w-full" {% if companies | length == 0 %}disabled{% endif %}>Add Squad</button>
+        </form>
+      </div>
+      <div id="org-setup-result" class="mt-3" aria-live="polite"></div>
+    </details>
+  </section>
+
+  <!-- Provision Account Form -->
+  <section class="cadence-card p-6" aria-labelledby="provision-account-heading">
+    <h2 id="provision-account-heading" class="text-lg font-bold mb-4">Create User Account</h2>
+    <form
+      id="provision-user-form"
+      hx-post="/api/users"
+      hx-target="#user-provision-result"
+      hx-swap="innerHTML"
+      hx-indicator="#provision-spinner"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+      class="grid grid-cols-1 md:grid-cols-2 gap-4"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+
+      <div>
+        <label for="user-role" class="label pb-1"><span class="label-text font-medium">Role</span></label>
+        <select id="user-role" name="role" required onchange="syncRoleScopeFields()" class="select select-bordered w-full select-sm sm:select-md">
+          {% for r in allowed_roles %}
+          <option value="{{ r }}">{{ r }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label for="user-full-name" class="label pb-1"><span class="label-text font-medium">Full Name</span></label>
+        <input
+          id="user-full-name"
+          type="text"
+          name="full_name"
+          required
+          minlength="2"
+          maxlength="150"
+          placeholder="e.g., Lt. Priya Sharma"
+          class="input input-bordered w-full input-sm sm:input-md"
+        />
+      </div>
+
+      <div>
+        <label for="user-email" class="label pb-1"><span class="label-text font-medium">Official Email</span></label>
+        <input
+          id="user-email"
+          type="email"
+          name="email"
+          required
+          maxlength="255"
+          placeholder="officer@unit.org"
+          class="input input-bordered w-full input-sm sm:input-md"
+        />
+      </div>
+
+      <div>
+        <label for="user-phone" class="label pb-1"><span class="label-text font-medium">Phone (Optional)</span></label>
+        <input
+          id="user-phone"
+          type="text"
+          name="phone"
+          maxlength="32"
+          placeholder="+91-9876543210"
+          class="input input-bordered w-full input-sm sm:input-md"
+        />
+      </div>
+
+      <!-- Scope: Contingent (ANO) -->
+      <div id="scope-contingent-wrap" class="md:col-span-2">
+        <label for="user-contingent" class="label pb-1"><span class="label-text font-medium">Assigned Contingent (ANO Scope)</span></label>
+        <select id="user-contingent" name="contingent_id" class="select select-bordered w-full select-sm sm:select-md">
+          <option value="">Select Contingent...</option>
+          {% for c in contingents %}
+          <option value="{{ c.id }}">{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Scope: Company (JUO) -->
+      <div id="scope-company-wrap" class="md:col-span-2 hidden">
+        <label for="user-company" class="label pb-1"><span class="label-text font-medium">Assigned Company (JUO Scope)</span></label>
+        <select id="user-company" name="company_id" disabled class="select select-bordered w-full select-sm sm:select-md">
+          <option value="">Select Company...</option>
+          {% for cp in companies %}
+          <option value="{{ cp.id }}">{{ cp.contingent_name }} / {{ cp.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Scope: Squad (CADET_LEADER / CADET) -->
+      <div id="scope-squad-wrap" class="md:col-span-2 hidden grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <label for="user-squad" class="label pb-1"><span class="label-text font-medium">Assigned Squad</span></label>
+          <select id="user-squad" name="squad_id" disabled class="select select-bordered w-full select-sm sm:select-md">
+            <option value="">Select Squad...</option>
+            {% for sq in squads %}
+            <option value="{{ sq.id }}">{{ sq.company_name }} / {{ sq.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="user-cadet-no" class="label pb-1"><span class="label-text font-medium">Cadet No (Optional)</span></label>
+          <input
+            id="user-cadet-no"
+            type="text"
+            name="cadet_no"
+            maxlength="32"
+            disabled
+            placeholder="Auto-generated if blank"
+            class="input input-bordered w-full input-sm sm:input-md"
+          />
+        </div>
+        <div>
+          <label for="user-division" class="label pb-1"><span class="label-text font-medium">Division</span></label>
+          <select id="user-division" name="division" disabled class="select select-bordered w-full select-sm sm:select-md">
+            <option value="SD">SD</option>
+            <option value="SW">SW</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="md:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2">
+        <p class="text-xs text-[var(--cadence-muted)]">
+          A secure temporary password will be generated once. The user must change it on first login (and enroll TOTP MFA for ANO).
+        </p>
+        <button type="submit" class="btn btn-cadence btn-sm sm:btn-md gap-2">
+          <span id="provision-spinner" class="loading loading-spinner loading-xs htmx-indicator"></span>
+          Create Account
+        </button>
+      </div>
+    </form>
+    <div id="user-provision-result" class="mt-4" aria-live="polite"></div>
+  </section>
+
+  <!-- Existing Accounts -->
+  <section class="cadence-card p-6" aria-labelledby="accounts-directory-heading">
+    <h2 id="accounts-directory-heading" class="text-lg font-bold mb-4">Provisioned Accounts</h2>
+    {% include "fragments/admin/users_table.html" %}
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function syncRoleScopeFields() {
+    const roleEl = document.getElementById("user-role");
+    if (!roleEl) return;
+    const role = roleEl.value;
+
+    const contWrap = document.getElementById("scope-contingent-wrap");
+    const contSel = document.getElementById("user-contingent");
+    const compWrap = document.getElementById("scope-company-wrap");
+    const compSel = document.getElementById("user-company");
+    const sqWrap = document.getElementById("scope-squad-wrap");
+    const sqSel = document.getElementById("user-squad");
+    const cadetNo = document.getElementById("user-cadet-no");
+    const division = document.getElementById("user-division");
+
+    const showCont = role === "ANO";
+    const showComp = role === "JUO";
+    const showSquad = role === "CADET_LEADER" || role === "CADET";
+
+    contWrap.classList.toggle("hidden", !showCont);
+    contSel.disabled = !showCont;
+    contSel.required = showCont;
+
+    compWrap.classList.toggle("hidden", !showComp);
+    compSel.disabled = !showComp;
+    compSel.required = showComp;
+
+    sqWrap.classList.toggle("hidden", !showSquad);
+    sqSel.disabled = !showSquad;
+    sqSel.required = showSquad;
+    cadetNo.disabled = !showSquad;
+    division.disabled = !showSquad;
+  }
+
+  document.addEventListener("DOMContentLoaded", syncRoleScopeFields);
+</script>
+{% endblock %}

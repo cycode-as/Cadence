@@ -11,13 +11,10 @@ from database.models import (
     AttendanceStatus,
     AuditLog,
     CadetProfile,
-    Company,
-    Contingent,
     LeaveRequest,
     LeaveStatus,
     Parade,
     SheetStatus,
-    Squad,
     User,
 )
 from fastapi import HTTPException, status
@@ -30,6 +27,15 @@ from modules.leave.schemas import (
     LeaveResponse,
     LeaveReviewRequest,
 )
+from policy.permissions import (
+    AuthorizationError,
+    _get_assigned_scope_ids,
+    enforce_scope,
+    require_ano_contingent,
+    require_juo_company,
+    require_leader_squad,
+    resolve_squad_scope,
+)
 
 
 def new_uuid() -> str:
@@ -40,6 +46,46 @@ def _get_cadet_profile_for_user(db: Session, user: User) -> CadetProfile | None:
     if hasattr(user, "cadet_profile") and user.cadet_profile:
         return user.cadet_profile
     return db.query(CadetProfile).filter(CadetProfile.user_id == user.id).first()
+
+
+def _enforce_leave_scope(db: Session, user: User, leave: LeaveRequest) -> None:
+    """Resolve leave hierarchy from DB and enforce caller scope."""
+    role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+
+    cadet_prof = leave.cadet
+    cadet_user_id = (
+        cadet_prof.user_id if (cadet_prof and hasattr(cadet_prof, "user_id")) else leave.cadet_id
+    )
+    target_unit_id = leave.unit_id
+    target_contingent_id = leave.contingent_id
+    target_company_id = leave.company_id
+    target_squad_id = leave.squad_id
+
+    if leave.squad_id:
+        sq = resolve_squad_scope(db, str(leave.squad_id))
+        if (
+            (leave.unit_id and str(leave.unit_id) != str(sq.unit_id))
+            or (leave.contingent_id and str(leave.contingent_id) != str(sq.contingent_id))
+            or (leave.company_id and str(leave.company_id) != str(sq.company_id))
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Inconsistent leave request hierarchy",
+            )
+        target_unit_id = sq.unit_id
+        target_contingent_id = sq.contingent_id
+        target_company_id = sq.company_id
+
+    enforce_scope(
+        user,
+        target_unit_id=target_unit_id,
+        target_contingent_id=target_contingent_id,
+        target_company_id=target_company_id,
+        target_squad_id=target_squad_id,
+        target_cadet_id=cadet_user_id,
+    )
 
 
 def map_leave_response(leave: LeaveRequest, db: Session | None = None) -> LeaveResponse:
@@ -100,38 +146,50 @@ def create_leave_request(
     user: User,
     data: LeaveCreateRequest,
 ) -> LeaveResponse:
-    """Submit a new leave request (Cadet or authorized personnel)."""
-    cadet_profile = _get_cadet_profile_for_user(db, user)
-    if not cadet_profile:
-        cadet_profile = db.query(CadetProfile).filter(CadetProfile.id == user.id).first()
-
-    unit_id = user.unit_id
-    contingent_id = getattr(cadet_profile, "contingent_id", None)
-    if not contingent_id:
-        contingent = db.query(Contingent).filter(Contingent.unit_id == unit_id).first()
-        contingent_id = contingent.id if contingent else new_uuid()
-
-    squad_id = getattr(cadet_profile, "squad_id", None)
-    if not squad_id:
-        squad = db.query(Squad).filter(Squad.unit_id == unit_id).first()
-        squad_id = squad.id if squad else new_uuid()
-
-    company_id = getattr(cadet_profile, "company_id", None)
-    if not company_id:
-        squad = db.query(Squad).filter(Squad.id == squad_id).first()
-        company_id = squad.company_id if squad else None
-    if not company_id:
-        company = db.query(Company).filter(Company.unit_id == unit_id).first()
-        company_id = company.id if company else new_uuid()
-
-    cadet_profile_id = cadet_profile.id if cadet_profile else user.id
-
+    """Submit a new leave request (Cadet or authorized personnel with CadetProfile)."""
     from_d = data.from_date or data.start_date
     to_d = data.to_date or data.end_date
     if isinstance(from_d, datetime):
         from_d = from_d.date()
     if isinstance(to_d, datetime):
         to_d = to_d.date()
+    if not from_d or not to_d:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Both start date and end date are required",
+        )
+    if to_d < from_d:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="end_date must be greater than or equal to start_date",
+        )
+
+    cadet_profile = _get_cadet_profile_for_user(db, user)
+    if not cadet_profile:
+        cadet_profile = db.query(CadetProfile).filter(CadetProfile.id == user.id).first()
+    if not cadet_profile or not cadet_profile.squad_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A valid cadet profile with an assigned squad is required to apply for leave",
+        )
+
+    squad = resolve_squad_scope(db, str(cadet_profile.squad_id))
+    if (
+        str(cadet_profile.unit_id) != str(squad.unit_id)
+        or str(cadet_profile.contingent_id) != str(squad.contingent_id)
+        or str(cadet_profile.company_id) != str(squad.company_id)
+        or (user.unit_id and str(user.unit_id) != str(squad.unit_id))
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Inconsistent cadet hierarchy for leave application",
+        )
+
+    unit_id = squad.unit_id
+    contingent_id = squad.contingent_id
+    company_id = squad.company_id
+    squad_id = squad.id
+    cadet_profile_id = cadet_profile.id
 
     leave = LeaveRequest(
         id=new_uuid(),
@@ -186,11 +244,10 @@ def list_leave_requests(
     status_filter: str | None = None,
 ) -> list[LeaveResponse]:
     """List leave requests based on user scope and permissions."""
+    if not user.unit_id:
+        raise AuthorizationError("Forbidden: Account has no assigned unit.")
     query = db.query(LeaveRequest).filter(LeaveRequest.unit_id == user.unit_id)
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    user_squad = (
-        getattr(user.cadet_profile, "squad_id", None) if hasattr(user, "cadet_profile") else None
-    )
 
     cadet_prof = _get_cadet_profile_for_user(db, user)
     cadet_prof_id = cadet_prof.id if cadet_prof else user.id
@@ -198,11 +255,18 @@ def list_leave_requests(
     if user_role_val in ("Cadet", "CADET"):
         query = query.filter(LeaveRequest.cadet_id.in_([user.id, cadet_prof_id]))
     elif user_role_val in ("Leader", "CADET_LEADER"):
-        if user_squad:
-            query = query.filter(LeaveRequest.squad_id == user_squad)
+        user_squad = require_leader_squad(
+            user, "Forbidden: Leader account has no assigned squad."
+        )
+        query = query.filter(LeaveRequest.squad_id == user_squad)
     elif user_role_val == "JUO":
-        if user_squad:
-            query = query.filter(LeaveRequest.squad_id == user_squad)
+        user_company = require_juo_company(
+            user, "Forbidden: JUO account has no assigned company."
+        )
+        query = query.filter(LeaveRequest.company_id == user_company)
+    elif user_role_val == "ANO":
+        require_ano_contingent(user, "Forbidden: ANO account has no assigned contingent.")
+        query = query.filter(LeaveRequest.contingent_id == user.contingent_id)
 
     if status_filter:
         query = query.filter(LeaveRequest.status == status_filter)
@@ -230,9 +294,7 @@ def get_leave_request(
     )
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    user_squad = (
-        getattr(user.cadet_profile, "squad_id", None) if hasattr(user, "cadet_profile") else None
-    )
+    _, user_squad = _get_assigned_scope_ids(user)
 
     if user_role_val in ("Cadet", "CADET"):
         if cadet_user_id != user.id and leave.cadet_id != user.id:
@@ -241,12 +303,13 @@ def get_leave_request(
                 detail="Forbidden: Cadets may only view their own leave requests",
             )
     elif user_role_val in ("Leader", "CADET_LEADER"):
-        if user_squad and leave.squad_id != user_squad:
+        if not user_squad or leave.squad_id != user_squad:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Leaders may only view leave requests for their squad",
             )
 
+    _enforce_leave_scope(db, user, leave)
     return map_leave_response(leave, db)
 
 
@@ -264,16 +327,8 @@ def review_leave_request(
             detail="Leave request not found",
         )
 
-    if leave.status not in (LeaveStatus.PENDING_LEADER, LeaveStatus.PENDING_JUO):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot review leave request in status {leave.status.value}",
-        )
-
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    user_squad = (
-        getattr(user.cadet_profile, "squad_id", None) if hasattr(user, "cadet_profile") else None
-    )
+    _, user_squad = _get_assigned_scope_ids(user)
 
     if user_role_val in ("Leader", "CADET_LEADER") and (
         not user_squad or leave.squad_id != user_squad
@@ -282,9 +337,42 @@ def review_leave_request(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Leaders may only review leave requests for cadets in their squad",
         )
+    _enforce_leave_scope(db, user, leave)
 
     prev_state = leave.status.value
-    new_state = LeaveStatus.PENDING_ANO if user_role_val == "JUO" else LeaveStatus.PENDING_JUO
+    if user_role_val in ("Leader", "CADET_LEADER"):
+        if leave.status != LeaveStatus.PENDING_LEADER:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Leader can only forward leave in PENDING_LEADER status "
+                    f"(current: {prev_state})"
+                ),
+            )
+        new_state = LeaveStatus.PENDING_JUO
+    elif user_role_val == "JUO":
+        if leave.status not in (LeaveStatus.PENDING_LEADER, LeaveStatus.PENDING_JUO):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"JUO cannot forward leave in status {prev_state}",
+            )
+        new_state = LeaveStatus.PENDING_ANO
+    elif user_role_val in ("ANO", "CO"):
+        if leave.status not in (
+            LeaveStatus.PENDING_LEADER,
+            LeaveStatus.PENDING_JUO,
+            LeaveStatus.PENDING_ANO,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot forward leave request in status {prev_state}",
+            )
+        new_state = LeaveStatus.PENDING_CO
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{user_role_val}' cannot forward leave requests",
+        )
     leave.status = new_state
     leave.version += 1
     db.add(leave)
@@ -334,10 +422,53 @@ def approve_leave_request(
             detail="Leave request not found",
         )
 
+    _enforce_leave_scope(db, user, leave)
+
+    user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if leave.status == LeaveStatus.PENDING_CO and user_role_val != "CO":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Only CO may approve leave requests escalated to CO",
+        )
+
     if leave.status in (LeaveStatus.APPROVED, LeaveStatus.REJECTED, LeaveStatus.CANCELLED):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Cannot approve leave request already in status {leave.status.value}",
+        )
+
+    cadet_profile = leave.cadet
+    if not cadet_profile and leave.cadet_id:
+        cadet_profile = (
+            db.query(CadetProfile)
+            .filter(
+                (CadetProfile.id == str(leave.cadet_id))
+                | (CadetProfile.user_id == str(leave.cadet_id))
+            )
+            .first()
+        )
+    authoritative_squad_id = cadet_profile.squad_id if cadet_profile else leave.squad_id
+    if not authoritative_squad_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot synchronize leave attendance: cadet squad could not be resolved",
+        )
+    squad = resolve_squad_scope(db, str(authoritative_squad_id))
+    if str(squad.unit_id) != str(leave.unit_id) or (
+        leave.contingent_id and str(squad.contingent_id) != str(leave.contingent_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot synchronize leave attendance: cadet squad scope mismatch",
+        )
+    if cadet_profile and (
+        str(cadet_profile.unit_id) != str(squad.unit_id)
+        or str(cadet_profile.contingent_id) != str(squad.contingent_id)
+        or str(cadet_profile.company_id) != str(squad.company_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot synchronize leave attendance: inconsistent cadet profile hierarchy",
         )
 
     prev_state = leave.status.value
@@ -349,11 +480,13 @@ def approve_leave_request(
     db.add(leave)
 
     # Attendance synchronization:
-    # Synchronize presence records for any parades overlapping the approved leave
+    # Synchronize presence records for overlapping parades within the cadet's validated scope
     parades = (
         db.query(Parade)
         .filter(
-            Parade.unit_id == leave.unit_id,
+            Parade.unit_id == squad.unit_id,
+            Parade.contingent_id == squad.contingent_id,
+            (Parade.company_id.is_(None) | (Parade.company_id == squad.company_id)),
             Parade.parade_date >= leave.from_date,
             Parade.parade_date <= leave.to_date,
         )
@@ -364,20 +497,29 @@ def approve_leave_request(
         sheet = (
             db.query(AttendanceSheet)
             .filter(
-                AttendanceSheet.parade_id == parade.id, AttendanceSheet.squad_id == leave.squad_id
+                AttendanceSheet.parade_id == parade.id,
+                AttendanceSheet.squad_id == squad.id,
             )
             .first()
         )
-        if not sheet:
-            sheet = db.query(AttendanceSheet).filter(AttendanceSheet.parade_id == parade.id).first()
-        if not sheet:
+        if sheet:
+            if (
+                str(sheet.unit_id) != str(squad.unit_id)
+                or str(sheet.contingent_id) != str(squad.contingent_id)
+                or str(sheet.company_id) != str(squad.company_id)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Attendance sheet scope does not match cadet squad hierarchy",
+                )
+        else:
             sheet = AttendanceSheet(
                 id=new_uuid(),
-                unit_id=parade.unit_id,
-                contingent_id=parade.contingent_id,
-                company_id=parade.company_id or leave.company_id,
+                unit_id=squad.unit_id,
+                contingent_id=squad.contingent_id,
+                company_id=squad.company_id,
                 parade_id=parade.id,
-                squad_id=leave.squad_id,
+                squad_id=squad.id,
                 status=SheetStatus.DRAFT,
             )
             db.add(sheet)
@@ -401,8 +543,8 @@ def approve_leave_request(
         else:
             new_record = AttendanceRecord(
                 id=new_uuid(),
-                unit_id=leave.unit_id,
-                contingent_id=leave.contingent_id,
+                unit_id=squad.unit_id,
+                contingent_id=squad.contingent_id,
                 sheet_id=sheet.id,
                 cadet_id=leave.cadet_id,
                 status=AttendanceStatus.LEAVE,
@@ -457,16 +599,10 @@ def reject_leave_request(
             detail="Leave request not found",
         )
 
-    if leave.status in (LeaveStatus.APPROVED, LeaveStatus.REJECTED, LeaveStatus.CANCELLED):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot reject leave request already in status {leave.status.value}",
-        )
+    _enforce_leave_scope(db, user, leave)
 
     user_role_val = user.role.value if hasattr(user.role, "value") else str(user.role)
-    user_squad = (
-        getattr(user.cadet_profile, "squad_id", None) if hasattr(user, "cadet_profile") else None
-    )
+    _, user_squad = _get_assigned_scope_ids(user)
 
     if user_role_val in ("Leader", "CADET_LEADER") and (
         not user_squad or leave.squad_id != user_squad
@@ -474,6 +610,18 @@ def reject_leave_request(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Leaders may only reject leave requests for cadets in their squad",
+        )
+
+    if leave.status == LeaveStatus.PENDING_CO and user_role_val != "CO":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Only CO may reject leave requests escalated to CO",
+        )
+
+    if leave.status in (LeaveStatus.APPROVED, LeaveStatus.REJECTED, LeaveStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot reject leave request already in status {leave.status.value}",
         )
 
     prev_state = leave.status.value

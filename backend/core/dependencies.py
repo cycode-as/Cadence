@@ -17,6 +17,21 @@ from core.security import (
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
+MUST_CHANGE_PASSWORD_ALLOWED_PATHS = frozenset(
+    {
+        "/auth/change-password",
+        "/auth/logout",
+        "/auth/me",
+        "/auth/mfa/setup",
+        "/auth/mfa/setup/confirm",
+        "/auth/mfa/verify",
+        "/auth/mfa/email-otp",
+        "/change-password",
+        "/mfa/setup",
+        "/mfa/verify",
+    }
+)
+
 
 def get_token_from_request(
     request: Request,
@@ -32,6 +47,7 @@ def get_token_from_request(
 
 
 def get_current_user(
+    request: Request,
     token: str | None = Depends(get_token_from_request),
     db: Session = Depends(get_db),
 ) -> User:
@@ -80,6 +96,13 @@ def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is deactivated",
         )
+
+    if getattr(user, "must_change_password", False):
+        if request.url.path not in MUST_CHANGE_PASSWORD_ALLOWED_PATHS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Password change required before accessing this resource.",
+            )
 
     return user
 

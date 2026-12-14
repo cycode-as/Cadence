@@ -2,12 +2,12 @@
 
 from datetime import date
 
-from database.models import User
+from database.models import Role, User
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.dependencies import get_current_user
+from core.dependencies import require_roles
 from modules.reports.schemas import (
     AttendanceSummaryResponse,
     LeaveSummaryResponse,
@@ -28,7 +28,7 @@ def get_attendance_report(
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
     level: str | None = Query(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ) -> AttendanceSummaryResponse:
     """Retrieve unit/squad attendance summary metrics."""
@@ -42,7 +42,7 @@ def get_leave_report(
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
     level: str | None = Query(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ) -> LeaveSummaryResponse:
     """Retrieve leave statistics."""
@@ -51,7 +51,7 @@ def get_leave_report(
 
 @router.get("/participation", response_model=ParticipationReportResponse)
 def get_participation_summary(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ) -> ParticipationReportResponse:
     """Retrieve per-cadet participation report."""
@@ -63,7 +63,7 @@ def download_attendance_csv(
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
     level: str | None = Query(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(Role.CO, Role.ANO, Role.JUO)),
     db: Session = Depends(get_db),
 ) -> Response:
     """Download attendance dataset formatted as CSV."""

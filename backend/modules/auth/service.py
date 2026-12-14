@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pyotp
 import qrcode
 from database.base import new_uuid, utc_now
-from database.models import OtpCode, RefreshToken, Role, User
+from database.models import AuditLog, OtpCode, RefreshToken, Role, User
 from fastapi import HTTPException, Response, status
 from sqlalchemy.orm import Session
 
@@ -88,7 +88,12 @@ def authenticate_user(
 
     # Mandatory MFA for CO and ANO, or any user with MFA enabled
     requires_mfa = user.mfa_enabled or user.role in (Role.CO, Role.ANO)
-    if requires_mfa and user.totp_secret:
+    if requires_mfa:
+        if not user.mfa_enabled or not user.totp_secret:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="MFA enrollment required before login. Complete TOTP setup via /mfa/setup.",
+            )
         if not mfa_code or not str(mfa_code).strip():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -434,16 +439,11 @@ def verify_otp(
 # =========================================================================
 
 
-def setup_mfa(db: Session, user: User) -> MFASetupResponse:
-    """Generate a TOTP secret and QR code for authenticator setup."""
-    secret = pyotp.random_base32()
-    user.totp_secret = secret
-    db.add(user)
-    db.commit()
-
+def build_totp_qr_data_uri(email: str, secret: str) -> tuple[str, str]:
+    """Return (provisioning_uri, data_uri) for an existing TOTP secret."""
     totp = pyotp.TOTP(secret)
     provisioning_uri = totp.provisioning_uri(
-        name=user.email,
+        name=email,
         issuer_name="Cadence NCC Platform",
     )
 
@@ -460,7 +460,35 @@ def setup_mfa(db: Session, user: User) -> MFASetupResponse:
     buffer = io.BytesIO()
     img.save(buffer, format="PNG")
     b64_qr = base64.b64encode(buffer.getvalue()).decode("utf-8")
-    qr_data_uri = f"data:image/png;base64,{b64_qr}"
+    return provisioning_uri, f"data:image/png;base64,{b64_qr}"
+
+
+def setup_mfa(db: Session, user: User) -> MFASetupResponse:
+    """Generate a TOTP secret and QR code for MFA enrollment (cannot overwrite active MFA)."""
+    if user.mfa_enabled and user.totp_secret:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="MFA is already enabled for this account",
+        )
+
+    secret = user.totp_secret or pyotp.random_base32()
+    if not user.totp_secret:
+        user.totp_secret = secret
+        db.add(user)
+        db.add(
+            AuditLog(
+                id=new_uuid(),
+                unit_id=user.unit_id,
+                contingent_id=user.contingent_id,
+                actor_id=user.id,
+                action="MFA_SETUP_INITIATED",
+                entity_type="User",
+                entity_id=user.id,
+            )
+        )
+        db.commit()
+
+    provisioning_uri, qr_data_uri = build_totp_qr_data_uri(user.email, secret)
 
     return MFASetupResponse(
         secret=secret,
@@ -490,7 +518,20 @@ def verify_and_enable_mfa(db: Session, user: User, code: str) -> bool:
             detail="Invalid MFA verification code",
         )
 
+    was_enabled = bool(user.mfa_enabled)
     user.mfa_enabled = True
     db.add(user)
+    if not was_enabled:
+        db.add(
+            AuditLog(
+                id=new_uuid(),
+                unit_id=user.unit_id,
+                contingent_id=user.contingent_id,
+                actor_id=user.id,
+                action="MFA_ENABLED",
+                entity_type="User",
+                entity_id=user.id,
+            )
+        )
     db.commit()
     return True

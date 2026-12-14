@@ -2,7 +2,17 @@
 
 from datetime import datetime, timezone
 
-from database.models import AttendanceStatus, AuditLog, SheetStatus
+from database.base import new_uuid
+from database.models import (
+    AttendanceSheet,
+    AttendanceStatus,
+    AuditLog,
+    Company,
+    Contingent,
+    Parade,
+    SheetStatus,
+    Squad,
+)
 
 from tests.conftest import auth_headers_for
 
@@ -235,19 +245,123 @@ def test_cadet_sees_only_own_record(client, seed_data):
         headers=ano_headers,
     ).json()
 
-    # Submit records for cadet1 and cadet2
-    client.post(
+    # Submit records for cadet1 and squad1 peer (leader) on the squad1 sheet
+    submit_res = client.post(
         f"/attendance/{parade['id']}/submit",
         json={
+            "squad_id": seed_data["squad1"].id,
             "records": [
                 {"cadet_id": seed_data["cadet1"].id, "status": AttendanceStatus.PRESENT.value},
-                {"cadet_id": seed_data["cadet2"].id, "status": AttendanceStatus.ABSENT.value},
+                {"cadet_id": seed_data["leader"].id, "status": AttendanceStatus.ABSENT.value},
             ],
         },
         headers=ano_headers,
     )
+    assert submit_res.status_code == 200, submit_res.text
 
     # Cadet1 inspects parade detail
     detail = client.get(f"/attendance/parades/{parade['id']}", headers=cadet1_headers).json()
     assert len(detail["records"]) == 1
     assert detail["records"][0]["cadet_id"] == seed_data["cadet1"].id
+
+
+def test_ano_cannot_create_parade_or_view_records_in_other_contingent(
+    client, seed_data, db_session
+):
+    unit = seed_data["unit"]
+    ano = seed_data["ano"]
+    co = seed_data["co"]
+    ano_headers = auth_headers_for(ano)
+    co_headers = auth_headers_for(co)
+
+    # Create a second contingent with its own company and squad inside the same unit
+    cont2 = Contingent(id=new_uuid(), unit_id=unit.id, name="Contingent Beta")
+    db_session.add(cont2)
+    db_session.flush()
+    comp2 = Company(
+        id=new_uuid(), unit_id=unit.id, contingent_id=cont2.id, name="Company Beta"
+    )
+    db_session.add(comp2)
+    db_session.flush()
+    squad_beta = Squad(
+        id=new_uuid(),
+        unit_id=unit.id,
+        contingent_id=cont2.id,
+        company_id=comp2.id,
+        name="Beta Squad",
+    )
+    db_session.add(squad_beta)
+    db_session.commit()
+
+    # 1. ANO cannot create a parade in Contingent Beta's squad
+    for endpoint in ("/attendance/parades", "/api/parades"):
+        denied_create = client.post(
+            endpoint,
+            json={
+                "title": "Cross Contingent Parade",
+                "date": datetime.now(timezone.utc).isoformat(),
+                "squad_id": squad_beta.id,
+            },
+            headers=ano_headers,
+        )
+        assert denied_create.status_code == 403
+
+    # 2. CO retains unit-wide access to create parade in Contingent Beta
+    co_create = client.post(
+        "/attendance/parades",
+        json={
+            "title": "Beta Contingent Parade",
+            "date": datetime.now(timezone.utc).isoformat(),
+            "squad_id": squad_beta.id,
+        },
+        headers=co_headers,
+    )
+    assert co_create.status_code == 201
+    beta_parade_id = co_create.json()["id"]
+
+    # CO can retrieve Beta parade details
+    co_detail = client.get(f"/attendance/parades/{beta_parade_id}", headers=co_headers)
+    assert co_detail.status_code == 200
+
+    # 3. ANO cannot retrieve Contingent Beta's parade or sheet records
+    denied_detail = client.get(f"/attendance/parades/{beta_parade_id}", headers=ano_headers)
+    assert denied_detail.status_code == 403
+
+    beta_sheet = (
+        db_session.query(AttendanceSheet)
+        .filter(AttendanceSheet.parade_id == beta_parade_id)
+        .first()
+    )
+    assert beta_sheet is not None
+    denied_sheet = client.get(
+        f"/api/attendance/sheets/{beta_sheet.id}", headers=ano_headers
+    )
+    assert denied_sheet.status_code == 403
+
+    # 4. Inconsistent sheet contingent vs squad contingent is rejected (409)
+    bad_parade = Parade(
+        id=new_uuid(),
+        unit_id=unit.id,
+        contingent_id=seed_data["contingent"].id,
+        company_id=comp2.id,
+        title="Mismatched Parade",
+        parade_date=datetime.now(timezone.utc).date(),
+        scheduled_at=datetime.now(timezone.utc),
+        created_by_id=co.id,
+    )
+    db_session.add(bad_parade)
+    db_session.flush()
+    bad_sheet = AttendanceSheet(
+        id=new_uuid(),
+        unit_id=unit.id,
+        contingent_id=seed_data["contingent"].id,  # Mismatches squad_beta's cont2
+        company_id=comp2.id,
+        parade_id=bad_parade.id,
+        squad_id=squad_beta.id,
+        status=SheetStatus.DRAFT,
+    )
+    db_session.add(bad_sheet)
+    db_session.commit()
+
+    mismatch_res = client.get(f"/attendance/parades/{bad_parade.id}", headers=ano_headers)
+    assert mismatch_res.status_code == 409
