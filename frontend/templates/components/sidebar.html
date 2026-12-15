@@ -1,45 +1,114 @@
-<aside class="drawer-side z-40">
-  <label for="cadence-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
-  <nav aria-label="Primary navigation" class="cadence-sidebar w-64 min-h-full p-4 flex flex-col justify-between gap-6">
-    <div>
-      {% if user %}
-      <div class="p-3 rounded-lg bg-[var(--cadence-khaki-light)] border border-[var(--cadence-border)] mb-4">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-[var(--cadence-muted)]">
-          {{ user.scope_type }}
-        </div>
-        <div class="text-sm font-bold truncate mt-0.5">{{ user.scope_name }}</div>
-        <div class="mt-1.5 flex items-center gap-1.5">
-          {% if user.rank %}
-          <span class="badge badge-xs badge-khaki">{{ user.rank }}</span>
-          {% endif %}
-          <span class="badge badge-xs badge-outline">{{ user.role }}</span>
+<aside id="cadence-sidebar" class="cadence-sidebar-nav">
+  <label for="cadence-drawer" aria-label="Close sidebar" class="drawer-overlay lg:hidden"></label>
+  <nav aria-label="Primary navigation" class="cadence-sidebar-content">
+    {% if user %}
+    <div class="sidebar-profile-card">
+      <div class="profile-avatar">
+        {{ (user.full_name or 'U')[:2] | upper }}
+      </div>
+      <div class="profile-info">
+        <div class="profile-name">{{ user.full_name }}</div>
+        <div class="profile-meta">
+          {% if user.rank %}<span class="rank-badge">{{ user.rank }}</span>{% endif %}
+          <span class="scope-name">{{ user.scope_name }}</span>
         </div>
       </div>
-      {% endif %}
+      <div class="tricolour-accent"></div>
+    </div>
+    {% endif %}
 
-      <ul class="space-y-1">
-        {% for item in nav_items | default([]) %}
-        {% set is_active = (current_path is defined and (current_path == item.href or (item.active_prefix is defined and item.active_prefix and current_path.startswith(item.active_prefix)))) %}
+    <div class="sidebar-nav-scroll">
+      {% set sections = {
+        'Overview': ['dashboard', 'profile'],
+        'Attendance and Leave': ['attendance', 'leave'],
+        'Training and Camps': ['camps', 'training', 'academics', 'exams', 'certificates', 'achievements'],
+        'Records and Awards': ['events', 'service', 'promotions'],
+        'Welfare and Discipline': ['welfare', 'discipline', 'privacy'],
+        'Administration': ['stores', 'tasks', 'roster', 'squads', 'reports', 'audit', 'parents'],
+        'Public': ['notices', 'exam resources']
+      } %}
+
+      {% set icons = {
+        'dashboard': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z"/></svg>',
+        'profile': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd"/></svg>',
+        'attendance': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z"/><path fill-rule="evenodd" d="M4 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm9.707 5.707a1 1 0 00-1.414-1.414L9 12.586l-1.293-1.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>',
+        'leave': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/></svg>',
+        'tasks': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z"/><path fill-rule="evenodd" d="M4 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm3 4a1 1 0 000 2h.01a1 1 0 100-2H7zm3 0a1 1 0 000 2h3a1 1 0 100-2h-3zm-3 4a1 1 0 100 2h.01a1 1 0 100-2H7zm3 0a1 1 0 100 2h3a1 1 0 100-2h-3z" clip-rule="evenodd"/></svg>',
+        'camps': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z"/></svg>',
+        'training': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M10.394 2.08a1 1 0 00-.788 0l-7 3a1 1 0 000 1.84L5.25 8.051a.999.999 0 01.356-.257l4-1.714a1 1 0 11.788 1.838L7.667 9.088l1.94.831a1 1 0 00.787 0l7-3a1 1 0 000-1.838l-7-3zM3.31 9.397L5 10.12v4.102a8.969 8.969 0 00-1.05-.174 1 1 0 01-.89-.89 11.115 11.115 0 01.25-3.762zM9.3 16.573A9.026 9.026 0 007 14.935v-3.957l1.818.78a3 3 0 002.364 0l5.508-2.361a11.026 11.026 0 01.25 3.762 1 1 0 01-.89.89 8.968 8.968 0 00-5.35 2.524 1 1 0 01-1.4 0zM6 18a1 1 0 001-1v-2.065a8.935 8.935 0 00-2-.712V17a1 1 0 001 1z"/></svg>',
+        'academics': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M10.394 2.08a1 1 0 00-.788 0l-7 3a1 1 0 000 1.84L5.25 8.051a.999.999 0 01.356-.257l4-1.714a1 1 0 11.788 1.838L7.667 9.088l1.94.831a1 1 0 00.787 0l7-3a1 1 0 000-1.838l-7-3zM3.31 9.397L5 10.12v4.102a8.969 8.969 0 00-1.05-.174 1 1 0 01-.89-.89 11.115 11.115 0 01.25-3.762zm14.38 0l-1.69.722v4.102a8.969 8.969 0 011.05-.174 1 1 0 00.89-.89 11.115 11.115 0 00-.25-3.762z"/></svg>',
+        'exams': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm5 6a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V8z" clip-rule="evenodd"/></svg>',
+        'certificates': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm1 8a1 1 0 100 2h6a1 1 0 100-2H7zm0 4a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd"/></svg>',
+        'achievements': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>',
+        'events': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clip-rule="evenodd"/></svg>',
+        'service': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clip-rule="evenodd"/></svg>',
+        'stores': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M4 3a2 2 0 100 4h12a2 2 0 100-4H4z"/><path fill-rule="evenodd" d="M3 8h14v7a2 2 0 01-2 2H5a2 2 0 01-2-2V8zm5 3a1 1 0 011-1h2a1 1 0 110 2H9a1 1 0 01-1-1z" clip-rule="evenodd"/></svg>',
+        'welfare': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clip-rule="evenodd"/></svg>',
+        'discipline': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/></svg>',
+        'privacy': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>',
+        'notices': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z"/></svg>',
+        'exam resources': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M9 4.804A7.968 7.968 0 005.5 4c-1.255 0-2.443.29-3.5.804v10A7.969 7.969 0 015.5 14c1.669 0 3.218.51 4.5 1.385A7.962 7.962 0 0114.5 14c1.255 0 2.443.29 3.5.804v-10A7.968 7.968 0 0014.5 4c-1.255 0-2.443.29-3.5.804V12a1 1 0 11-2 0V4.804z"/></svg>',
+        'roster': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/></svg>',
+        'squads': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3 3 0 013.75-2.906z"/></svg>',
+        'reports': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 3a1 1 0 000 2v8a2 2 0 002 2h2.586l-1.293 1.293a1 1 0 101.414 1.414L10 15.414l2.293 2.293a1 1 0 001.414-1.414L12.414 15H15a2 2 0 002-2V5a1 1 0 100-2H3zm11.707 4.707a1 1 0 00-1.414-1.414L10 9.586 8.707 8.293a1 1 0 00-1.414 0l-2 2a1 1 0 101.414 1.414L8 10.414l1.293 1.293a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>',
+        'audit': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h8a2 2 0 012 2v12a1 1 0 110 2h-3a1 1 0 01-1-1v-2a1 1 0 00-1-1H9a1 1 0 00-1 1v2a1 1 0 01-1 1H4a1 1 0 110-2V4zm3 1h2v2H7V5zm2 4H7v2h2V9zm2-4h2v2h-2V5zm2 4h-2v2h2V9z" clip-rule="evenodd"/></svg>',
+        'parents': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/></svg>',
+        'promotions': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 6a3 3 0 013-3h10a1 1 0 01.8 1.6L14.25 8l2.55 3.4A1 1 0 0116 13H6a1 1 0 00-1 1v3a1 1 0 11-2 0V6z" clip-rule="evenodd"/></svg>',
+        'default': '<svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><circle cx="10" cy="10" r="2"/></svg>'
+      } %}
+
+      {% for item in nav_items | default([]) %}
+        {% set label_lower = item.label | lower %}
+        {% set current_section = '' %}
+        {% for section_name, keywords in sections.items() %}
+          {% if label_lower in keywords %}
+            {% set current_section = section_name %}
+          {% endif %}
+        {% endfor %}
+
+        {% if current_section and current_section != last_section %}
+          {% if loop.index0 > 0 %}</ul>{% endif %}
+          <div class="sidebar-section-label">{{ current_section }}</div>
+          <ul class="sidebar-nav-list">
+          {% set last_section = current_section %}
+        {% elif loop.index0 == 0 %}
+          <ul class="sidebar-nav-list">
+        {% endif %}
+
+        {% set is_active = (current_path is defined and (current_path == item.href or (item.active_prefix is defined and item.active_prefix and current_path.startswith(item.active_prefix) and not (item.href == '/leave' and current_path == '/leave/apply')))) %}
         <li>
           <a
             href="{{ item.href }}"
-            class="cadence-nav-link {{ 'is-active' if is_active else '' }}"
+            class="sidebar-nav-item {{ 'is-active' if is_active else '' }}"
             {% if is_active %}aria-current="page"{% endif %}
+            title="{{ item.label }}"
           >
-            <span class="w-2 h-2 rounded-full {{ 'bg-white' if is_active else 'bg-[#4A5D23]' }}" aria-hidden="true"></span>
-            <span class="flex-1 truncate">{{ item.label }}</span>
+            <span class="nav-icon-wrapper">
+              {% set icon_key = label_lower if label_lower in icons else 'default' %}
+              {{ icons[icon_key] | safe }}
+            </span>
+            <span class="nav-label">{{ item.label }}</span>
             {% if item.badge %}
-            <span class="badge badge-xs badge-warning">{{ item.badge }}</span>
+            <span class="nav-badge">{{ item.badge }}</span>
             {% endif %}
           </a>
         </li>
-        {% endfor %}
-      </ul>
+
+        {% if loop.last %}</ul>{% endif %}
+      {% endfor %}
     </div>
 
-    <div class="text-[11px] text-[var(--cadence-muted)] border-t border-[var(--cadence-border)] pt-3">
-      <div class="font-semibold text-[var(--cadence-text)]">Chain of Command</div>
-      <div class="mt-0.5">CO &gt; ANO &gt; JUO &gt; Leader &gt; Cadet</div>
+    <div class="sidebar-footer">
+      <div class="chain-of-command">
+        <div class="chain-title">Chain of Command</div>
+        <div class="chain-items">
+          {% set chain_roles = ['CO', 'ANO', 'JUO', 'Leader', 'Cadet'] %}
+          {% for chain_role in chain_roles %}
+            <span class="chain-item {{ 'is-current' if (user and user.role|upper == chain_role|upper) else '' }}">{{ chain_role }}</span>
+            {% if not loop.last %}<span class="chain-arrow">›</span>{% endif %}
+          {% endfor %}
+        </div>
+      </div>
     </div>
   </nav>
 </aside>
