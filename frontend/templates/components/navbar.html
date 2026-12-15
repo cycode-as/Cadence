@@ -1,22 +1,27 @@
-{% if user and user.role == "GUEST" %}
-<header class="navbar bg-base-100 border-b border-[var(--cadence-border)] sticky top-0 z-30 px-4">
-  <div class="max-w-7xl mx-auto w-full flex items-center justify-between">
-    <div class="flex items-center gap-2">
-      <a href="/" class="text-xl font-bold text-[var(--cadence-olive)]">CADENCE</a>
-      <span class="text-xs text-[var(--cadence-muted)] hidden sm:inline">NCC Unit Portal</span>
+{% if not user or user.role == 'GUEST' %}
+<header class="cadence-navbar sticky top-0 z-30 px-4 py-2.5 shadow-sm">
+  <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+    <div class="flex-1 min-w-0 overflow-hidden relative" style="max-width: 400px;">
+      <div class="ticker-wrapper" aria-hidden="true">
+        <div class="ticker-content">CADENCE: Smart NCC Unit Management <span class="ticker-sep">◆</span> CADENCE: Smart NCC Unit Management <span class="ticker-sep">◆</span></div>
+      </div>
+      <span class="sr-only">CADENCE: Smart NCC Unit Management</span>
     </div>
-    <nav class="flex items-center gap-2" aria-label="Guest navigation">
-      <a href="/" class="btn btn-ghost btn-sm">Home</a>
-      <a href="/exam-resources" class="btn btn-ghost btn-sm">Exam Resources</a>
+
+    <nav class="flex items-center gap-1.5 sm:gap-2" aria-label="Guest navigation">
+      <a href="/" class="btn btn-ghost btn-xs sm:btn-sm text-slate-100 hover:bg-white/10">Home</a>
+      <a href="/exam-resources" class="btn btn-ghost btn-xs sm:btn-sm text-slate-100 hover:bg-white/10">Exam Resources</a>
       <button
         type="button"
         onclick="toggleCadenceTheme()"
-        class="btn btn-ghost btn-xs sm:btn-sm border border-[var(--cadence-border)]"
+        class="btn btn-ghost btn-xs sm:btn-sm text-slate-100 border border-white/20 hover:bg-white/10"
         aria-label="Toggle dark or light theme"
       >
         <span id="theme-toggle-label">Dark</span>
       </button>
-      <a href="/login" class="btn btn-cadence btn-sm">Sign In</a>
+      <a href="/login" class="btn btn-xs sm:btn-sm bg-[#4A5D23] hover:bg-[#38471A] border-[#C3B091] text-white">
+        Sign In
+      </a>
     </nav>
   </div>
 </header>
@@ -25,26 +30,26 @@
   <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
     <div class="flex items-center gap-3 min-w-0">
       {% if show_sidebar %}
-      <label
-        for="cadence-drawer"
-        class="btn btn-ghost btn-sm btn-square lg:hidden text-slate-100"
-        aria-label="Open navigation menu"
+      <button
+        id="sidebar-toggle-btn"
+        type="button"
+        class="btn btn-ghost btn-sm btn-square text-slate-100"
+        aria-label="Toggle navigation menu"
+        aria-expanded="false"
+        aria-controls="cadence-sidebar"
       >
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
         </svg>
-      </label>
+      </button>
       {% endif %}
 
-      <a href="{{ '/parent' if user and user.role == 'PARENT' else ('/dashboard' if user and user.role != 'GUEST' else '/') }}" class="flex items-center gap-2.5 min-w-0">
-        <span class="w-8 h-8 rounded-md bg-[#4A5D23] border border-[#C3B091] flex items-center justify-center font-bold text-xs tracking-wider text-white shrink-0">
-          NCC
-        </span>
-        <div class="leading-tight truncate">
-          <span class="font-bold tracking-wide text-base block">CADENCE</span>
-          <span class="text-[11px] text-slate-300 hidden sm:block">Army Wing Unit Command</span>
+      <div class="flex-1 min-w-0 overflow-hidden relative" style="max-width: 320px;">
+        <div class="ticker-wrapper" aria-hidden="true">
+          <div class="ticker-content">CADENCE: Smart NCC Unit Management <span class="ticker-sep">◆</span> CADENCE: Smart NCC Unit Management <span class="ticker-sep">◆</span></div>
         </div>
-      </a>
+        <span class="sr-only">CADENCE: Smart NCC Unit Management</span>
+      </div>
     </div>
 
     <div class="flex items-center gap-2 sm:gap-3">
