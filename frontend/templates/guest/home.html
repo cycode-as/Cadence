@@ -1,33 +1,120 @@
 {% extends "base.html" %}
 {% set hide_sidebar = true %}
 {% block title %}CADENCE — NCC Unit Management{% endblock %}
+{% block head_extra %}
+<style>
+@media (prefers-reduced-motion: no-preference) {
+  .hero-fade-in { animation: heroFadeIn 1.2s ease-out; }
+  @keyframes heroFadeIn {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+.tricolour-bg {
+  min-height: 100vh;
+  background: linear-gradient(to bottom,
+    #FF9933 0%, #FF9933 20%,
+    #FFFFFF 20%, #FFFFFF 50%,
+    #138808 50%, #138808 70%,
+    #FFFFFF 70%, #FFFFFF 80%,
+    #FF9933 80%
+  );
+  background-size: 100% 500vh;
+  background-position: center top;
+}
+[data-theme="dark"] .tricolour-bg {
+  background: linear-gradient(to bottom,
+    #E68A2E 0%, #E68A2E 20%,
+    #1a1a1a 20%, #1a1a1a 50%,
+    #0F7006 50%, #0F7006 70%,
+    #1a1a1a 70%, #1a1a1a 80%,
+    #E68A2E 80%
+  );
+}
+.chakra-bg { position: relative; overflow: hidden; }
+.chakra-bg::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 600px;
+  height: 600px;
+  opacity: 0.08;
+  pointer-events: none;
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="100" r="40" fill="none" stroke="%230B2A5B" stroke-width="3"/><circle cx="100" cy="100" r="4" fill="%230B2A5B"/><g stroke="%230B2A5B" stroke-width="2">%SPOKES%</g></svg>');
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-fade-in { animation: none; opacity: 1; }
+}
+</style>
+<script>
+(function(){
+  let spokes = '';
+  for (let i = 0; i < 24; i++) {
+    const angle = (i * 15) * Math.PI / 180;
+    const x1 = 100 + 4 * Math.cos(angle), y1 = 100 + 4 * Math.sin(angle);
+    const x2 = 100 + 40 * Math.cos(angle), y2 = 100 + 40 * Math.sin(angle);
+    spokes += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const style = document.querySelector('style');
+    if (style) style.textContent = style.textContent.replace('%SPOKES%', spokes);
+  });
+})();
+</script>
+{% endblock %}
 {% block content %}
-<div class="container mx-auto px-4 py-8 max-w-6xl">
-  <div class="text-center mb-8">
-    <h1 class="text-4xl font-bold mb-2">CADENCE</h1>
-    <p class="text-[var(--cadence-muted)]">Army Wing NCC Unit Management Platform</p>
-  </div>
-  <div class="grid md:grid-cols-2 gap-6">
-    <div class="cadence-card p-6">
-      <h2 class="text-xl font-semibold mb-4">Unit Notices</h2>
-      {% for notice in public_notices %}
-      <div class="mb-3 pb-3 border-b border-base-300 last:border-0">
-        <h3 class="font-medium">{{ notice.title }}</h3>
-        <p class="text-sm text-[var(--cadence-muted)] mt-1">{{ notice.content }}</p>
+<div class="tricolour-bg chakra-bg flex flex-col">
+  <div class="flex-1 flex flex-col items-center justify-center px-4 py-12 hero-fade-in">
+    <div class="text-center max-w-2xl">
+      <img src="/static/img/ncc-logo.png" alt="NCC Logo" class="w-32 h-32 mx-auto mb-6 drop-shadow-lg" />
+      <h1 class="text-5xl sm:text-6xl md:text-7xl font-black text-[#0B2A5B] mb-3" style="letter-spacing: 0.08em; font-weight: 900;">CADENCE</h1>
+      <p class="text-base sm:text-lg text-[#0B2A5B] font-medium mb-8 tracking-wide">Smarter Coordination. Stronger Cadet Operations.</p>
+      <a href="/login" class="inline-block px-10 py-4 bg-[#0B2A5B] text-white font-semibold text-lg rounded-full shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200">Sign In</a>
+      <div class="mt-6 flex items-center justify-center gap-4 text-sm text-[#0B2A5B]">
+        <a href="#public-notices" class="underline hover:no-underline">Public Notices</a>
+        <span>|</span>
+        <a href="#exam-resources" class="underline hover:no-underline">Exam Resources</a>
       </div>
-      {% endfor %}
-    </div>
-    <div class="cadence-card p-6">
-      <h2 class="text-xl font-semibold mb-4">Exam Resources</h2>
-      {% for item in exam_resources %}
-      <div class="mb-2">
-        <a href="{{ item.url }}" target="_blank" class="link link-primary">{{ item.title }} ({{ item.level }} Cert)</a>
-      </div>
-      {% endfor %}
     </div>
   </div>
-  <div class="text-center mt-8">
-    <a href="/login" class="btn btn-cadence">Unit Login</a>
+
+  <div class="bg-white dark:bg-[var(--cadence-surface)] px-4 py-16">
+    <div class="container mx-auto max-w-6xl">
+      <div id="public-notices" class="scroll-mt-20 mb-12">
+        <div class="cadence-card p-6">
+          <h2 class="text-2xl font-semibold mb-4 text-[var(--cadence-text)]">Public Notices</h2>
+          {% if public_notices %}
+          {% for notice in public_notices %}
+          <div class="mb-3 pb-3 border-b border-base-300 last:border-0">
+            <h3 class="font-medium text-[var(--cadence-text)]">{{ notice.title }}</h3>
+            <p class="text-sm text-[var(--cadence-muted)] mt-1">{{ notice.content }}</p>
+          </div>
+          {% endfor %}
+          {% else %}
+          <p class="text-sm text-[var(--cadence-muted)]">No public notices at this time.</p>
+          {% endif %}
+        </div>
+      </div>
+
+      <div id="exam-resources" class="scroll-mt-20">
+        <div class="cadence-card p-6">
+          <h2 class="text-2xl font-semibold mb-4 text-[var(--cadence-text)]">Exam Resources</h2>
+          {% if exam_resources %}
+          {% for item in exam_resources %}
+          <div class="mb-2">
+            <a href="{{ item.url }}" target="_blank" class="link link-primary">{{ item.title }} ({{ item.level }} Cert)</a>
+          </div>
+          {% endfor %}
+          {% else %}
+          <p class="text-sm text-[var(--cadence-muted)]">No exam resources available yet.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}
