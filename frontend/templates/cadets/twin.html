@@ -1,68 +1,298 @@
 {% extends "base.html" %}
-{% block title %}{{ cadet.full_name }} — Digital Twin — CADENCE{% endblock %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}{{ cadet.full_name }} — Cadet Profile — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
   <div class="cadence-card p-6">
-    <div class="flex items-start gap-4">
-      <div class="avatar placeholder">
-        <div class="bg-neutral text-neutral-content rounded-full w-20 h-20">
-          <span class="text-2xl">{{ cadet.full_name[0] }}</span>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="flex items-start gap-4">
+        <div class="w-16 h-16 rounded-full bg-[#4A5D23] border-2 border-[#C3B091] text-white flex items-center justify-center text-xl font-bold uppercase shrink-0">
+          {{ (cadet.full_name or 'C')[:2] }}
+        </div>
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-2xl font-bold">{{ cadet.full_name }}</h1>
+            <span class="badge badge-khaki font-semibold">{{ cadet.rank }}</span>
+            <span class="badge badge-outline badge-sm">{{ cadet.role }}</span>
+            <span class="badge badge-sm {{ 'badge-success' if cadet.is_active else 'badge-error' }}">
+              {{ 'Active' if cadet.is_active else 'Inactive' }}
+            </span>
+          </div>
+          <p class="text-sm text-[var(--cadence-muted)] font-mono">{{ cadet.cadet_no }} &middot; Division: {{ cadet.division or 'SD' }}</p>
+          <p class="text-sm text-[var(--cadence-muted)]">
+            {{ cadet.unit_name }} &middot; {{ cadet.contingent_name or '—' }} &middot; {{ cadet.company or '—' }} &middot; {{ cadet.squad or '—' }}
+          </p>
+          {% if cadet.enrollment_date %}
+          <p class="text-xs text-[var(--cadence-muted)]">Enrolled: {{ cadet.enrollment_date }}</p>
+          {% endif %}
         </div>
       </div>
-      <div class="flex-1">
-        <h1 class="text-2xl font-bold">{{ cadet.full_name }}</h1>
-        <div class="flex gap-2 items-center mt-1">
-          <span class="badge badge-khaki">{{ cadet.rank }}</span>
-          <span class="text-sm text-[var(--cadence-muted)]">{{ cadet.cadet_no }}</span>
-        </div>
-        <p class="text-sm text-[var(--cadence-muted)] mt-2">{{ cadet.company }}, {{ cadet.squad }} • Enrolled {{ cadet.enrolment_date | format_ist('%d %b %Y') }}</p>
-        {% if cadet.guardian %}<p class="text-xs text-[var(--cadence-muted)]">Guardian: {{ cadet.guardian.name }} ({{ cadet.guardian.relationship }})</p>{% endif %}
-      </div>
-      <div class="text-right">
-        <span class="text-xs text-[var(--cadence-muted)]">Viewing as</span>
-        <div class="badge badge-sm">{{ user.role }}</div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="/cadets/{{ cadet.id }}/rank" class="btn btn-sm btn-cadence">Rank &amp; History</a>
+        {% if user.role != 'CADET' %}
+        <a href="/cadets" class="btn btn-sm btn-outline">Cadet Directory</a>
+        {% endif %}
       </div>
     </div>
   </div>
-  
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    {% for section in sections %}
-    {% if section.visibility == "HIDDEN" %}
-    <div class="cadence-card p-5 opacity-60">
-      <div class="flex items-center gap-2 mb-2">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-        <h3 class="font-bold">{{ section.title }}</h3>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="cadence-card p-4">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)]">Attendance Rate</div>
+      <div class="text-2xl font-bold mt-1">{{ attendance_summary.attendance_pct }}%</div>
+      <div class="text-xs text-[var(--cadence-muted)] mt-1">
+        {{ attendance_summary.attended }} attended / {{ attendance_summary.total }} marked parades
       </div>
-      <p class="text-xs text-[var(--cadence-muted)]">{{ section.lock_reason }}</p>
     </div>
-    {% elif section.visibility == "SUMMARY" %}
-    <div class="cadence-card p-5">
-      <h3 class="font-bold mb-2">{{ section.title }}</h3>
-      <div class="text-2xl font-bold">{{ section.summary }}</div>
-      <p class="text-xs text-[var(--cadence-muted)] mt-1">Summary view only</p>
+    <div class="cadence-card p-4">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)]">Tasks Completed</div>
+      <div class="text-2xl font-bold mt-1">{{ task_summary.completed }} / {{ task_summary.total }}</div>
+      <div class="text-xs text-[var(--cadence-muted)] mt-1">{{ task_summary.open_count }} open / in progress</div>
     </div>
-    {% else %}
-    <div class="cadence-card p-5">
-      <h3 class="font-bold mb-3">{{ section.title }}</h3>
-      {{ section.content | safe }}
+    <div class="cadence-card p-4">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)]">Approved Leaves</div>
+      <div class="text-2xl font-bold mt-1">{{ leave_summary.approved }}</div>
+      <div class="text-xs text-[var(--cadence-muted)] mt-1">{{ leave_summary.pending }} pending &middot; {{ leave_summary.total }} total</div>
     </div>
+    <div class="cadence-card p-4">
+      <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)]">Rank Changes</div>
+      <div class="text-2xl font-bold mt-1">{{ rank_history | length }}</div>
+      <div class="text-xs text-[var(--cadence-muted)] mt-1">Current: {{ cadet.rank }}</div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <section class="cadence-card p-5" aria-labelledby="twin-contact-heading">
+      <h2 id="twin-contact-heading" class="text-base font-bold mb-3">Contact &amp; Placement Details</h2>
+      <dl class="space-y-2 text-sm">
+        <div class="flex justify-between py-1 border-b border-[var(--cadence-border)]">
+          <dt class="text-[var(--cadence-muted)]">Email</dt>
+          <dd class="font-medium">{{ cadet.email or '—' }}</dd>
+        </div>
+        <div class="flex justify-between py-1 border-b border-[var(--cadence-border)]">
+          <dt class="text-[var(--cadence-muted)]">Phone</dt>
+          <dd class="font-medium">{{ cadet.phone or '—' }}</dd>
+        </div>
+        <div class="flex justify-between py-1 border-b border-[var(--cadence-border)]">
+          <dt class="text-[var(--cadence-muted)]">Guardian Name</dt>
+          <dd class="font-medium">{{ cadet.guardian_name or '—' }}</dd>
+        </div>
+        <div class="flex justify-between py-1">
+          <dt class="text-[var(--cadence-muted)]">Guardian Phone</dt>
+          <dd class="font-medium">{{ cadet.guardian_phone or '—' }}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="cadence-card p-5" aria-labelledby="twin-attendance-heading">
+      <div class="flex items-center justify-between mb-3">
+        <h2 id="twin-attendance-heading" class="text-base font-bold">Recent Parade Attendance</h2>
+        <span class="text-xs text-[var(--cadence-muted)]">Absent: {{ attendance_summary.absent }} &middot; Leave: {{ attendance_summary.leave }}</span>
+      </div>
+      {% if recent_attendance %}
+      <ul class="divide-y divide-[var(--cadence-border)] text-sm">
+        {% for rec in recent_attendance %}
+        <li class="py-2 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-medium">{{ rec.parade_title }}</div>
+            <div class="text-xs text-[var(--cadence-muted)]">{{ rec.parade_date }}</div>
+          </div>
+          <span class="badge badge-xs {{ 'badge-success' if rec.status in ['PRESENT', 'LATE'] else ('badge-info' if rec.status == 'LEAVE' else 'badge-error') }}">
+            {{ rec.status }}
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        {{ render_empty("No attendance records", "No parades have been marked for this cadet yet.") }}
+      {% endif %}
+    </section>
+
+    <section class="cadence-card p-5" aria-labelledby="twin-tasks-heading">
+      <h2 id="twin-tasks-heading" class="text-base font-bold mb-3">Recent Tasks</h2>
+      {% if recent_tasks %}
+      <ul class="divide-y divide-[var(--cadence-border)] text-sm">
+        {% for t in recent_tasks %}
+        <li class="py-2 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <a href="/tasks/{{ t.id }}" class="font-medium link link-hover truncate block">{{ t.title }}</a>
+            <div class="text-xs text-[var(--cadence-muted)]">Due {{ t.due_date or '—' }}</div>
+          </div>
+          <span class="badge badge-xs badge-outline">{{ t.status }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        {{ render_empty("No assigned tasks", "No individual or squad tasks assigned yet.") }}
+      {% endif %}
+    </section>
+
+    <section class="cadence-card p-5" aria-labelledby="twin-leave-heading">
+      <div class="flex items-center justify-between mb-3">
+        <h2 id="twin-leave-heading" class="text-base font-bold">Leave &amp; Rank Activity</h2>
+        <a href="/cadets/{{ cadet.id }}/rank" class="link text-xs text-[var(--cadence-olive)]">Full Rank History &rarr;</a>
+      </div>
+      {% if recent_leaves %}
+      <ul class="divide-y divide-[var(--cadence-border)] text-sm mb-4">
+        {% for lv in recent_leaves %}
+        <li class="py-2 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <a href="/leave/{{ lv.id }}" class="font-medium link link-hover">{{ lv.from_date }} to {{ lv.to_date }}</a>
+            <div class="text-xs text-[var(--cadence-muted)] truncate">{{ lv.reason }}</div>
+          </div>
+          <span class="badge badge-xs badge-outline">{{ lv.status }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-sm text-[var(--cadence-muted)] mb-4">No leave applications submitted.</p>
+      {% endif %}
+
+      <div class="border-t border-[var(--cadence-border)] pt-3">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--cadence-muted)] mb-2">Latest Rank Updates</h3>
+        {% if rank_history %}
+        <ul class="space-y-1.5 text-sm">
+          {% for ev in rank_history[:3] %}
+          <li class="flex items-center justify-between gap-2">
+            <span>
+              {% if ev.from_rank %}{{ ev.from_rank }} &rarr; {% endif %}
+              <strong>{{ ev.to_rank }}</strong>
+            </span>
+            <span class="text-xs text-[var(--cadence-muted)]">{{ ev.date | format_ist('%d %b %Y') }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-xs text-[var(--cadence-muted)]">No rank change entries recorded.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="cadence-card p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold">Academics &amp; NCC Exams</h2>
+        <a href="/cadets/{{ cadet.id }}/academics" class="link text-xs text-[var(--cadence-olive)]">Full Transcript &rarr;</a>
+      </div>
+      <div class="text-sm mb-3">
+        Latest CGPA: <span class="font-bold font-mono">{{ latest_cgpa if latest_cgpa is not none else '—' }}</span>
+      </div>
+      {% if academic_records %}
+      <ul class="space-y-1 text-xs mb-3">
+        {% for a in academic_records %}
+        <li class="flex justify-between"><span>Sem {{ a.semester }} ({{ a.academic_year }})</span><span class="font-mono">CGPA {{ a.cgpa }} &middot; {{ a.standing }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-xs text-[var(--cadence-muted)] mb-3">No semester academic records logged.</p>
+      {% endif %}
+      {% if exam_results %}
+      <div class="border-t border-[var(--cadence-border)] pt-2">
+        <div class="text-xs font-semibold uppercase text-[var(--cadence-muted)] mb-1">Exam Outcomes</div>
+        <ul class="space-y-1 text-xs">
+          {% for er in exam_results %}
+          <li class="flex justify-between"><span>Cert {{ er.exam_level }} ({{ er.exam_year }})</span><span>{{ er.marks }} ({{ er.grade }})</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="cadence-card p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold">Camps &amp; Training Participation</h2>
+        <a href="/camps" class="link text-xs text-[var(--cadence-olive)]">Camps &rarr;</a>
+      </div>
+      {% if camp_participations %}
+      <ul class="space-y-1 text-xs mb-3">
+        {% for c in camp_participations %}
+        <li class="flex justify-between"><span>{{ c.title }} ({{ c.type }})</span><span class="badge badge-xs badge-outline">{{ c.status }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-xs text-[var(--cadence-muted)] mb-3">No camp nominations or applications.</p>
+      {% endif %}
+      <div class="border-t border-[var(--cadence-border)] pt-2">
+        <div class="text-xs font-semibold uppercase text-[var(--cadence-muted)] mb-1">Training Sessions</div>
+        {% if training_participations %}
+        <ul class="space-y-1 text-xs">
+          {% for tp in training_participations %}
+          <li class="flex justify-between"><span>{{ tp.title }} ({{ tp.date }})</span><span>{{ 'Attended' if tp.attended else 'Absent' }}{% if tp.score is not none %} &middot; {{ tp.score }}{% endif %}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-xs text-[var(--cadence-muted)]">No training participation records.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="cadence-card p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold">Achievements, Certificates &amp; Promotions</h2>
+        <a href="/promotions" class="link text-xs text-[var(--cadence-olive)]">Promotions &rarr;</a>
+      </div>
+      {% if achievements %}
+      <ul class="space-y-1 text-xs mb-3">
+        {% for ac in achievements %}
+        <li class="flex justify-between"><span>{{ ac.title }} ({{ ac.level }})</span><span>{{ ac.awarded_date }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="text-xs text-[var(--cadence-muted)] mb-3">No recorded achievements yet.</p>
+      {% endif %}
+      {% if certificates %}
+      <div class="border-t border-[var(--cadence-border)] pt-2 mb-3">
+        <div class="text-xs font-semibold uppercase text-[var(--cadence-muted)] mb-1">Issued Certificates</div>
+        <ul class="space-y-1 text-xs">
+          {% for cert in certificates %}
+          <li class="flex justify-between"><a href="/certificates/{{ cert.id }}" class="link link-hover">{{ cert.title }}</a><span class="font-mono">{{ cert.certificate_no }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      {% if promotion_proposals %}
+      <div class="border-t border-[var(--cadence-border)] pt-2">
+        <div class="text-xs font-semibold uppercase text-[var(--cadence-muted)] mb-1">Promotion Proposals</div>
+        <ul class="space-y-1 text-xs">
+          {% for pr in promotion_proposals %}
+          <li class="flex justify-between"><span>{{ pr.from_rank }} &rarr; {{ pr.to_rank }}</span><span class="badge badge-xs badge-outline">{{ pr.status }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </section>
+
+    {% if can_view_confidential or welfare_requests %}
+    <section class="cadence-card p-5">
+      <h2 class="text-base font-bold mb-3">Confidential Discipline &amp; Welfare</h2>
+      {% if can_view_confidential %}
+      <div class="mb-3">
+        <div class="text-xs font-semibold uppercase text-[var(--cadence-muted)] mb-1">Discipline Entries</div>
+        {% if discipline_records %}
+        <ul class="space-y-1 text-xs">
+          {% for dr in discipline_records %}
+          <li class="flex justify-between gap-2"><span>{{ dr.record_type }} ({{ dr.incident_date }})</span><span class="badge badge-xs badge-outline">{{ 'Resolved' if dr.resolved else 'Active' }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-xs text-[var(--cadence-muted)]">Clean conduct record.</p>
+        {% endif %}
+      </div>
+      {% endif %}
+      <div class="border-t border-[var(--cadence-border)] pt-2">
+        <div class="text-xs font-semibold uppercase text-[var(--cadence-muted)] mb-1">Welfare / Support Requests</div>
+        {% if welfare_requests %}
+        <ul class="space-y-1 text-xs">
+          {% for wr in welfare_requests %}
+          <li class="flex justify-between gap-2"><span>{{ wr.subject }} ({{ wr.kind }})</span><span class="badge badge-xs badge-outline">{{ wr.status }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-xs text-[var(--cadence-muted)]">No welfare requests filed.</p>
+        {% endif %}
+      </div>
+    </section>
     {% endif %}
-    {% endfor %}
   </div>
-  
-  {% if promotion_readiness %}
-  <section class="cadence-card p-5">
-    <h2 class="font-bold mb-3">Promotion Readiness</h2>
-    <div class="mb-2 text-sm">Meets <strong>{{ promotion_readiness.met_count }} of {{ promotion_readiness.total_count }}</strong> criteria</div>
-    <div class="space-y-1">
-      {% for rule in promotion_readiness.rules %}
-      <div class="flex items-center gap-2 text-sm">
-        {% if rule.met %}<svg class="w-4 h-4 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>{% else %}<svg class="w-4 h-4 text-error" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>{% endif %}
-        <span>{{ rule.description }}</span>
-      </div>
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
 </div>
 {% endblock %}

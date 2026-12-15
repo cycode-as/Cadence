@@ -1,0 +1,24 @@
+{% for row in items %}
+<tr class="hover:bg-base-100 dark:hover:bg-base-200/50 transition" data-audit-id="{{ row.id }}">
+  <td>{{ (row.timestamp | format_ist) if row.timestamp is not none else '&mdash;' | safe }}</td>
+  <td>{{ row.actor if row.actor is not none else '&mdash;' | safe }}</td>
+  <td>{{ row.action if row.action is not none else '&mdash;' | safe }}</td>
+  <td>{{ row.entity if row.entity is not none else '&mdash;' | safe }}</td>
+  <td>{{ row.details if row.details is not none else '&mdash;' | safe }}</td>
+</tr>
+{% endfor %}
+<div id="{{ table_id }}-pagination" hx-swap-oob="outerHTML" {% if next_cursor %}class="p-4 border-t border-base-300 dark:border-base-700 flex justify-center"{% else %}class="hidden"{% endif %}>
+  {% if next_cursor %}
+  <button
+    type="button"
+    class="btn btn-sm btn-outline"
+    hx-get="?cursor={{ next_cursor }}"
+    hx-target="#{{ table_id }}-tbody"
+    hx-swap="beforeend"
+    hx-indicator="#{{ table_id }}-spinner"
+  >
+    <span id="{{ table_id }}-spinner" class="loading loading-spinner loading-xs htmx-indicator"></span>
+    Load More
+  </button>
+  {% endif %}
+</div>

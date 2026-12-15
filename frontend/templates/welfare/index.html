@@ -1,22 +1,98 @@
 {% extends "base.html" %}
-{% from "components/data_table.html" import render_data_table %}
-{% block title %}Welfare &amp; Discipline — CADENCE{% endblock %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Welfare &amp; Grievances — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
-  <div>
-    <h1 class="text-2xl font-bold">Cadet Welfare &amp; Discipline</h1>
-    <p class="text-sm text-[var(--cadence-muted)]">Grievance tracking, medical fitness clearances, and disciplinary status.</p>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Confidential Welfare &amp; Grievance Desk</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Strictly scoped to submitting cadet, assigned handler, ANO (contingent), and CO.</p>
+    </div>
+    {% if can_submit %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('welfare_modal').showModal()">Submit Request</button>
+    {% endif %}
   </div>
 
-  <section class="cadence-card p-5">
-    <h2 class="font-bold mb-3">Welfare &amp; Grievance Tracker</h2>
-    {{ render_data_table(columns=[
-      {"key": "case_id", "label": "Case ID"},
-      {"key": "category", "label": "Category"},
-      {"key": "summary", "label": "Summary"},
-      {"key": "assigned_to", "label": "Assigned To"},
-      {"key": "status", "label": "Status"}
-    ], rows=cases) }}
-  </section>
+  {% if welfare_requests %}
+  <div class="space-y-4">
+    {% for w in welfare_requests %}
+    <div class="cadence-card p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="badge badge-xs badge-khaki">{{ w.kind }}</span>
+          <h2 class="text-base font-bold">{{ w.subject }}</h2>
+        </div>
+        <span class="badge badge-xs {{ 'badge-success' if w.status in ('RESOLVED', 'CLOSED') else 'badge-warning' }}">{{ w.status }}</span>
+      </div>
+      <div class="text-xs text-[var(--cadence-muted)]">
+        Cadet: <strong>{{ w.cadet_name }}</strong> ({{ w.cadet_no }})
+        {% if w.assigned_to_name %} &middot; Assigned to: <strong>{{ w.assigned_to_name }}</strong>{% endif %}
+      </div>
+      <p class="text-sm">{{ w.description }}</p>
+      {% if w.resolution_notes %}
+      <div class="p-3 rounded bg-base-200 text-xs">
+        <strong>Resolution Notes:</strong> {{ w.resolution_notes }}
+      </div>
+      {% endif %}
+
+      <div class="flex flex-wrap gap-3 pt-2 border-t border-[var(--cadence-border)]">
+        {% if can_assign and officers and w.status not in ('RESOLVED', 'CLOSED') %}
+        <form hx-post="/api/welfare/{{ w.id }}/assign" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="flex items-center gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <select name="assigned_to_id" class="select select-bordered select-xs">
+            {% for off in officers %}
+            <option value="{{ off.id }}" {% if w.assigned_to_id == off.id %}selected{% endif %}>{{ off.full_name }} ({{ off.role.value }})</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-xs btn-outline">Assign</button>
+        </form>
+        {% endif %}
+
+        {% if (can_assign or w.assigned_to_id == user.id) and w.status not in ('RESOLVED', 'CLOSED') %}
+        <form hx-post="/api/welfare/{{ w.id }}/resolve" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="flex flex-wrap items-center gap-2 flex-1">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <input type="hidden" name="status" value="RESOLVED" />
+          <input type="text" name="resolution_notes" placeholder="Enter confidential resolution notes" class="input input-bordered input-xs flex-1 min-w-[200px]" required />
+          <button type="submit" class="btn btn-xs btn-success">Resolve Case</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+    <div class="cadence-card p-6">
+      {{ render_empty("No welfare requests", "Confidential welfare, medical support, or grievance tickets appear here.") }}
+    </div>
+  {% endif %}
 </div>
+
+{% if can_submit %}
+<dialog id="welfare_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Submit Confidential Welfare / Grievance Request</h3>
+    <form hx-post="/api/welfare" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      {% if can_assign and cadets %}
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <select name="kind" class="select select-bordered select-sm w-full">
+        <option value="WELFARE">Welfare Support</option>
+        <option value="GRIEVANCE">Confidential Grievance</option>
+        <option value="MEDICAL_SUPPORT">Medical Support</option>
+      </select>
+      <input type="text" name="subject" placeholder="Subject" class="input input-bordered input-sm w-full" required />
+      <textarea name="description" rows="3" placeholder="Details (strictly confidential)" class="textarea textarea-bordered textarea-sm w-full" required></textarea>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('welfare_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Submit Request</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}

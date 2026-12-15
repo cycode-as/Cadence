@@ -2,19 +2,46 @@
 {% block title %}Import Cadets — CADENCE{% endblock %}
 {% block content %}
 <div class="container mx-auto px-4 py-6 max-w-4xl">
-  <h1 class="text-2xl font-bold mb-6">Import Cadets from CSV</h1>
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+    <h1 class="text-2xl font-bold">Import Cadets from CSV</h1>
+    <a href="/api/cadets/import/template" class="btn btn-sm btn-outline">Download CSV Template</a>
+  </div>
   <div class="cadence-card p-6">
-    <form hx-post="/api/cadets/import" hx-encoding="multipart/form-data">
+    <form
+      hx-post="/api/cadets/import"
+      hx-encoding="multipart/form-data"
+      hx-target="#csv-import-result"
+      hx-swap="innerHTML"
+      hx-indicator="#csv-import-spinner"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+    >
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
-      <div class="border-2 border-dashed border-base-300 rounded-lg p-12 text-center">
-        <input type="file" name="file" accept=".csv" class="file-input file-input-bordered w-full max-w-xs" />
-        <p class="text-sm text-[var(--cadence-muted)] mt-2">Upload CSV with cadet data</p>
+      <div class="border-2 border-dashed border-base-300 rounded-lg p-10 text-center">
+        <input type="file" name="file" accept=".csv" required class="file-input file-input-bordered w-full max-w-xs" />
+        <p class="text-sm text-[var(--cadence-muted)] mt-2">
+          Upload CSV matching template headers (full_name, email, cadet_no, rank, company, squad)
+        </p>
       </div>
       <div class="mt-6 flex gap-3 justify-end">
         <a href="/admin/roster" class="btn btn-outline">Cancel</a>
-        <button type="submit" class="btn btn-cadence">Upload & Import</button>
+        <button type="submit" class="btn btn-cadence gap-2">
+          <span id="csv-import-spinner" class="loading loading-spinner loading-xs htmx-indicator"></span>
+          Upload &amp; Import
+        </button>
       </div>
     </form>
+    <div id="csv-import-result" class="mt-4" aria-live="polite"></div>
   </div>
 </div>
+<script>
+  document.body.addEventListener("htmx:responseError", function (evt) {
+    const target = document.getElementById("csv-import-result");
+    if (target && evt.detail && evt.detail.xhr) {
+      target.innerHTML =
+        '<div role="alert" class="alert alert-error text-sm"><span>Upload failed (' +
+        evt.detail.xhr.status +
+        '). Please check your CSV file and try again.</span></div>';
+    }
+  });
+</script>
 {% endblock %}

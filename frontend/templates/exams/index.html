@@ -1,35 +1,120 @@
 {% extends "base.html" %}
-{% from "components/stat_card.html" import render_stat_card %}
-{% from "components/data_table.html" import render_data_table %}
-{% block title %}Certificate Exams — CADENCE{% endblock %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}NCC Certificate Exams — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-2xl font-bold">NCC Certificate Examinations</h1>
-      <p class="text-sm text-[var(--cadence-muted)]">A, B, and C Certificate exam eligibility, registrations, and results.</p>
+      <h1 class="text-2xl font-bold">NCC Certificate Examinations (A / B / C)</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Exam registrations, result verification, and automatic certificate issuance.</p>
     </div>
-    <div class="flex gap-2">
-      <a href="/exams/register" class="btn btn-sm btn-cadence">Exam Registration</a>
-      <a href="/exam-resources" class="btn btn-sm btn-outline">Study Links</a>
+    <div class="flex flex-wrap gap-2">
+      {% if can_register %}
+      <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('exam_reg_modal').showModal()">Register for Exam</button>
+      {% endif %}
+      {% if can_manage and cadets %}
+      <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('exam_result_modal').showModal()">Record Result</button>
+      {% endif %}
+      <a href="/certificates" class="btn btn-sm btn-outline">View Certificates</a>
     </div>
   </div>
 
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    {{ render_stat_card("Active Exam Cycle", "B & C Cert", "Scheduled upcoming cycle", "Open", "badge-khaki", None, "olive") }}
-    {{ render_stat_card("Registered Cadets", registrations | length, "Verified by ANO", "Eligible", "badge-success", None, "emerald") }}
-    {{ render_stat_card("Min Attendance", "75%", "Mandatory exam rule", "Policy", "badge-info", None, "navy") }}
-  </div>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <section class="cadence-card p-5">
+      <h2 class="text-base font-bold mb-3">Exam Registrations</h2>
+      {% if registrations %}
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead><tr><th>Cadet</th><th>Level</th><th>Year</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for r in registrations %}
+            <tr>
+              <td><div class="font-medium">{{ r.cadet_name }}</div><div class="text-xs text-[var(--cadence-muted)]">{{ r.cadet_no }}</div></td>
+              <td><span class="badge badge-xs badge-khaki">{{ r.exam_level }}</span></td>
+              <td>{{ r.exam_year }}</td>
+              <td><span class="badge badge-xs badge-outline">{{ r.status }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ render_empty("No exam registrations", "Exam registrations for A/B/C certificates will appear here.") }}
+      {% endif %}
+    </section>
 
-  <section class="cadence-card p-5">
-    <h2 class="font-bold mb-3">Exam Registrations &amp; Eligibility</h2>
-    {{ render_data_table(columns=[
-      {"key": "cadet_name", "label": "Cadet"},
-      {"key": "cadet_no", "label": "Cadet No"},
-      {"key": "level", "label": "Level"},
-      {"key": "attendance_pct", "label": "Attendance"},
-      {"key": "status", "label": "Status"}
-    ], rows=registrations) }}
-  </section>
+    <section class="cadence-card p-5">
+      <h2 class="text-base font-bold mb-3">Exam Results</h2>
+      {% if results %}
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead><tr><th>Cadet</th><th>Exam</th><th>Marks</th><th>Grade</th><th>Outcome</th></tr></thead>
+          <tbody>
+            {% for res in results %}
+            <tr>
+              <td><div class="font-medium">{{ res.cadet_name }}</div><div class="text-xs text-[var(--cadence-muted)]">{{ res.cadet_no }}</div></td>
+              <td>{{ res.exam_level }} ({{ res.exam_year }})</td>
+              <td class="font-mono">{{ res.marks }}</td>
+              <td><span class="badge badge-xs badge-khaki">{{ res.grade }}</span></td>
+              <td><span class="badge badge-xs {{ 'badge-success' if res.passed else 'badge-error' }}">{{ 'PASS' if res.passed else 'FAIL' }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ render_empty("No exam results recorded", "Results entered by ANO/CO will appear here.") }}
+      {% endif %}
+    </section>
+  </div>
 </div>
+
+{% if can_register %}
+<dialog id="exam_reg_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Register for NCC Certificate Exam</h3>
+    <form hx-post="/api/exams/register" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="exam_level" class="select select-bordered select-sm w-full" required>
+        <option value="A">Certificate A</option>
+        <option value="B" selected>Certificate B</option>
+        <option value="C">Certificate C</option>
+      </select>
+      <input type="number" name="exam_year" value="2026" min="2020" max="2035" class="input input-bordered input-sm w-full" required />
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('exam_reg_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Submit Registration</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+
+{% if can_manage and cadets %}
+<dialog id="exam_result_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Record Certificate Exam Result</h3>
+    <form hx-post="/api/exams/results" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for c in cadets %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+      </select>
+      <div class="grid grid-cols-3 gap-2">
+        <select name="exam_level" class="select select-bordered select-sm"><option value="A">A</option><option value="B" selected>B</option><option value="C">C</option></select>
+        <input type="number" name="exam_year" value="2026" min="2020" max="2035" class="input input-bordered input-sm" required />
+        <input type="number" name="marks" step="0.5" min="0" max="100" placeholder="Marks" class="input input-bordered input-sm" required />
+      </div>
+      <label class="label cursor-pointer justify-start gap-2">
+        <input type="checkbox" name="issue_certificate" value="true" checked class="checkbox checkbox-sm" />
+        <span class="label-text">Auto-issue Certificate if Passed</span>
+      </label>
+      <input type="text" name="remarks" placeholder="Examiner remarks" class="input input-bordered input-sm w-full" />
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('exam_result_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Save Result</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}

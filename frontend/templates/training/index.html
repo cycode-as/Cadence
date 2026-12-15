@@ -1,50 +1,133 @@
 {% extends "base.html" %}
-{% from "components/stat_card.html" import render_stat_card %}
-{% from "components/data_table.html" import render_data_table %}
-{% block title %}Training Schedule &amp; Syllabus — CADENCE{% endblock %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Training &amp; Assessments — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-2xl font-bold">Training Schedule &amp; Syllabus</h1>
-      <p class="text-sm text-[var(--cadence-muted)]">Weekly parade timetable and A/B/C certificate syllabus completion.</p>
+      <h1 class="text-2xl font-bold">Training Schedule &amp; Assessments</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Scheduled drill/specialist training sessions, participation logs, and assessment scores.</p>
     </div>
-    <div class="flex gap-2">
-      <a href="/training/schedule" class="btn btn-sm {{ 'btn-cadence' if active_tab != 'syllabus' else 'btn-outline' }}">Schedule</a>
-      <a href="/training/syllabus" class="btn btn-sm {{ 'btn-cadence' if active_tab == 'syllabus' else 'btn-outline' }}">Syllabus</a>
-    </div>
+    {% if can_manage %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('training_modal').showModal()">Add Training Session</button>
+    {% endif %}
   </div>
 
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    {{ render_stat_card("Weekly Sessions", sessions | length, "Active company & squad sessions", "Schedule", "badge-khaki", None, "olive") }}
-    {{ render_stat_card("B Cert Progress", "68%", "Common & Specialised syllabus", "On Track", "badge-success", None, "emerald") }}
-    {{ render_stat_card("Next Drill", "Sun 07:00 IST", "Squad Drill & Weapon Training", "Mandatory", "badge-warning", None, "amber") }}
-  </div>
-
-  <section class="cadence-card p-5">
-    <h2 class="font-bold mb-3">Upcoming Training Sessions</h2>
-    {{ render_data_table(columns=[
-      {"key": "title", "label": "Session"},
-      {"key": "type", "label": "Category"},
-      {"key": "instructor", "label": "Instructor"},
-      {"key": "company", "label": "Company"},
-      {"key": "date_label", "label": "Date / Time"}
-    ], rows=sessions) }}
-  </section>
-
-  <section class="cadence-card p-5">
-    <h2 class="font-bold mb-3">Certificate Syllabus Progress</h2>
-    <div class="space-y-3">
-      {% for mod in syllabus %}
-      <div>
-        <div class="flex justify-between text-sm mb-1">
-          <span class="font-medium">{{ mod.topic }} ({{ mod.level }} Cert)</span>
-          <span class="text-xs text-[var(--cadence-muted)]">{{ mod.pct }}%</span>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <section class="cadence-card p-5">
+      <h2 class="text-base font-bold mb-3">Scheduled Sessions</h2>
+      {% if sessions %}
+      <div class="space-y-3">
+        {% for s in sessions %}
+        <div class="p-3 rounded border border-[var(--cadence-border)] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold">{{ s.title }}</div>
+            <div class="text-xs text-[var(--cadence-muted)]">{{ s.category }} &middot; {{ s.session_date }} &middot; {{ s.location }} &middot; {{ s.instructor_name }}</div>
+            <div class="text-xs mt-1">Logged: {{ s.participant_count }} {% if s.avg_score is not none %}&middot; Avg Score: {{ s.avg_score }}%{% endif %}</div>
+          </div>
+          {% if can_manage and cadets %}
+          <button
+            type="button"
+            class="btn btn-xs btn-outline"
+            onclick="document.getElementById('assess_form').action=''; document.getElementById('assess_form').setAttribute('hx-post', '/api/training/sessions/{{ s.id }}/participation'); htmx.process(document.getElementById('assess_form')); document.getElementById('assess_modal').showModal()"
+          >Log Score</button>
+          {% endif %}
         </div>
-        <progress class="progress progress-success w-full" value="{{ mod.pct }}" max="100"></progress>
+        {% endfor %}
       </div>
-      {% endfor %}
-    </div>
-  </section>
+      {% else %}
+        {{ render_empty("No training sessions", "Scheduled drill and syllabus sessions will appear here.") }}
+      {% endif %}
+    </section>
+
+    <section class="cadence-card p-5">
+      <h2 class="text-base font-bold mb-3">Participation &amp; Assessment Log</h2>
+      {% if participations %}
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Session</th>
+              <th>Cadet</th>
+              <th>Attended</th>
+              <th>Score</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in participations %}
+            <tr>
+              <td>
+                <div class="font-medium">{{ p.session_title }}</div>
+                <div class="text-xs text-[var(--cadence-muted)]">{{ p.session_date }}</div>
+              </td>
+              <td class="text-sm">{{ p.cadet_name }}</td>
+              <td><span class="badge badge-xs {{ 'badge-success' if p.attended else 'badge-error' }}">{{ 'Yes' if p.attended else 'No' }}</span></td>
+              <td class="text-sm font-mono">{{ p.assessment_score if p.assessment_score is not none else '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ render_empty("No participation records", "Training attendance and scores will appear here.") }}
+      {% endif %}
+    </section>
+  </div>
 </div>
+
+{% if can_manage %}
+<dialog id="training_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Create Training Session</h3>
+    <form hx-post="/api/training/sessions" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="text" name="title" placeholder="Session Title" class="input input-bordered input-sm w-full" required />
+      <div class="grid grid-cols-2 gap-2">
+        <select name="category" class="select select-bordered select-sm">
+          <option value="DRILL">DRILL</option>
+          <option value="WEAPON">WEAPON</option>
+          <option value="MAP_READING">MAP_READING</option>
+          <option value="FIELD_CRAFT">FIELD_CRAFT</option>
+          <option value="FIRST_AID">FIRST_AID</option>
+          <option value="GENERAL">GENERAL</option>
+        </select>
+        <input type="date" name="session_date" class="input input-bordered input-sm" required />
+      </div>
+      <input type="text" name="topic" placeholder="Syllabus Topic" class="input input-bordered input-sm w-full" />
+      <div class="grid grid-cols-2 gap-2">
+        <input type="text" name="instructor_name" placeholder="Instructor Name" class="input input-bordered input-sm" />
+        <input type="text" name="location" placeholder="Venue" class="input input-bordered input-sm" />
+      </div>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('training_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Schedule</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="assess_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Record Participation &amp; Score</h3>
+    <form id="assess_form" hx-post="" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for c in cadets %}
+        <option value="{{ c.id }}">{{ c.label }}</option>
+        {% endfor %}
+      </select>
+      <label class="label cursor-pointer justify-start gap-2">
+        <input type="checkbox" name="attended" value="true" checked class="checkbox checkbox-sm" />
+        <span class="label-text">Attended Session</span>
+      </label>
+      <input type="number" name="assessment_score" step="0.1" min="0" max="100" placeholder="Assessment Score (0-100, optional)" class="input input-bordered input-sm w-full" />
+      <input type="text" name="remarks" placeholder="Instructor remarks" class="input input-bordered input-sm w-full" />
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('assess_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Save</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}

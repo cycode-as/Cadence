@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Confidential Discipline Records — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Confidential Discipline Records</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Access strictly restricted to cadet (own records), contingent ANO, and CO.</p>
+    </div>
+    {% if can_manage and cadets %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('disc_modal').showModal()">Log Conduct Record</button>
+    {% endif %}
+  </div>
+
+  {% if records %}
+  <div class="cadence-card p-5 overflow-x-auto">
+    <table class="table table-sm">
+      <thead><tr><th>Cadet</th><th>Type</th><th>Incident Date</th><th>Summary</th><th>Action Taken</th><th>Status</th>{% if can_manage %}<th>Resolve</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for d in records %}
+        <tr>
+          <td><div class="font-medium">{{ d.cadet_name }}</div><div class="text-xs text-[var(--cadence-muted)]">{{ d.cadet_no }}</div></td>
+          <td><span class="badge badge-xs badge-khaki">{{ d.record_type }}</span></td>
+          <td class="text-xs">{{ d.incident_date }}</td>
+          <td class="max-w-xs text-xs">{{ d.description }}</td>
+          <td class="max-w-xs text-xs">{{ d.action_taken or '—' }}</td>
+          <td><span class="badge badge-xs {{ 'badge-success' if d.resolved else 'badge-warning' }}">{{ 'Resolved' if d.resolved else 'Active' }}</span></td>
+          {% if can_manage %}
+          <td>
+            {% if not d.resolved %}
+            <form hx-post="/api/discipline/{{ d.id }}/resolve" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="flex gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <input type="text" name="action_taken" placeholder="Closure note" class="input input-bordered input-xs w-28" />
+              <button type="submit" class="btn btn-xs btn-success">Resolve</button>
+            </form>
+            {% else %}
+            <span class="text-xs text-[var(--cadence-muted)]">Closed</span>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="cadence-card p-6">
+      {{ render_empty("No discipline records", "No disciplinary entries exist within your authorized confidential scope.") }}
+    </div>
+  {% endif %}
+</div>
+
+{% if can_manage and cadets %}
+<dialog id="disc_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Record Confidential Conduct Entry</h3>
+    <form hx-post="/api/discipline" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      <div class="grid grid-cols-2 gap-2">
+        <select name="record_type" class="select select-bordered select-sm w-full">
+          <option value="WARNING">Warning</option>
+          <option value="COUNSELLING">Counselling</option>
+          <option value="CONDUCT">Conduct Note</option>
+          <option value="MEMORANDUM">Memorandum</option>
+        </select>
+        <input type="date" name="incident_date" class="input input-bordered input-sm w-full" required />
+      </div>
+      <textarea name="description" rows="2" placeholder="Confidential incident summary" class="textarea textarea-bordered textarea-sm w-full" required></textarea>
+      <input type="text" name="action_taken" placeholder="Immediate corrective action (optional)" class="input input-bordered input-sm w-full" />
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('disc_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Save Record</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

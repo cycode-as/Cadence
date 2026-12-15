@@ -1,22 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Parent Notification Preferences — CADENCE{% endblock %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Parent Notifications — CADENCE{% endblock %}
 {% block content %}
-<div class="max-w-3xl mx-auto space-y-6">
+<div class="space-y-6">
   <div>
-    <h1 class="text-2xl font-bold">Parent Notification Preferences</h1>
-    <p class="text-sm text-[var(--cadence-muted)]">Choose how you receive alerts for consent requests, camps, and attendance notices.</p>
+    <h1 class="text-2xl font-bold">Guardian Activity Alerts</h1>
+    <p class="text-sm text-[var(--cadence-muted)]">Consents and permitted milestone updates for your linked cadet(s).</p>
   </div>
 
-  <div class="cadence-card p-6 space-y-4">
-    {% for pref in preferences %}
-    <div class="flex items-center justify-between py-2 border-b border-[var(--cadence-border)] last:border-0">
+  {% if notifications %}
+  <div class="cadence-card p-5 divide-y divide-[var(--cadence-border)]">
+    {% for n in notifications %}
+    <div class="py-3 flex items-center justify-between gap-3">
       <div>
-        <div class="font-medium text-sm">{{ pref.title }}</div>
-        <div class="text-xs text-[var(--cadence-muted)]">{{ pref.description }}</div>
+        <div class="font-medium text-sm">{{ n.title }}</div>
+        <div class="text-xs text-[var(--cadence-muted)]">{{ n.kind }} &middot; {{ n.cadet_name }}</div>
       </div>
-      <span class="badge badge-sm {{ 'badge-success' if pref.enabled else 'badge-ghost' }}">{{ 'Enabled' if pref.enabled else 'Muted' }}</span>
+      <div class="text-right">
+        <span class="badge badge-xs badge-outline">{{ n.status }}</span>
+        <div class="text-xs text-[var(--cadence-muted)] mt-1">{{ n.timestamp[:10] }}</div>
+      </div>
     </div>
     {% endfor %}
   </div>
+  {% else %}
+    <div class="cadence-card p-6">
+      {{ render_empty("No guardian alerts", "Pending consent requests and milestone notifications appear here.") }}
+    </div>
+  {% endif %}
 </div>
 {% endblock %}

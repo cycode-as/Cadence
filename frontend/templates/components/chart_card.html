@@ -1,4 +1,5 @@
-{% macro render_chart_card(chart_id, title, subtitle="", chart_config=None, height_class="h-64", drill_endpoint=None) %}
+{% macro render_chart_card(chart_id, title, subtitle="", chart_config=None, height_class="h-64", drill_endpoint=None, chart_type=None, height=None, data=None) %}
+{% set effective_config = chart_config if chart_config is not none else (dict(data, type=chart_type or "bar") if (data is mapping and "labels" in data) else (data if data is not none else None)) %}
 <section class="cadence-card p-5 flex flex-col gap-3" aria-labelledby="{{ chart_id }}-title">
   <div class="flex flex-wrap items-start justify-between gap-2">
     <div>
@@ -10,7 +11,7 @@
     <span class="badge badge-xs badge-khaki">Live</span>
   </div>
 
-  <div class="relative w-full {{ height_class }}">
+  <div class="relative w-full {{ height_class }}" {% if height %}style="height: {{ height }};"{% endif %}>
     <canvas
       id="{{ chart_id }}"
       data-cadence-chart="true"
@@ -20,9 +21,9 @@
     ></canvas>
   </div>
 
-  {% if chart_config is not none %}
+  {% if effective_config is not none %}
   <script type="application/json" id="{{ chart_id }}-data">
-    {{ chart_config | tojson }}
+    {{ effective_config | tojson }}
   </script>
   {% endif %}
 </section>

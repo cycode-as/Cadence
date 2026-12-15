@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Guardian Management — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Guardian &amp; Parent Portal Management</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Create verified guardian accounts and manage parent-cadet links within your scope.</p>
+    </div>
+    <div class="flex gap-2">
+      {% if cadets %}
+      <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('guardian_modal').showModal()">Link Guardian</button>
+      <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('consent_req_modal').showModal()">Request Consent</button>
+      {% endif %}
+    </div>
+  </div>
+
+  <div id="guardian-result"></div>
+
+  <section class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Verified Guardian Links</h2>
+    {% if links %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Guardian</th><th>Email</th><th>Cadet</th><th>Relation</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for l in links %}
+          <tr>
+            <td class="font-medium">{{ l.parent_name }}</td>
+            <td class="text-xs font-mono">{{ l.parent_email }}</td>
+            <td>{{ l.cadet_name }} ({{ l.cadet_no }}){% if l.is_adult %} <span class="badge badge-xs badge-ghost">18+</span>{% endif %}</td>
+            <td><span class="badge badge-xs badge-outline">{{ l.relationship_label }}</span></td>
+            <td><span class="badge badge-xs {{ 'badge-success' if l.verified else 'badge-warning' }}">{{ 'Verified' if l.verified else 'Revoked' }}</span></td>
+            <td>
+              <button type="button" class="btn btn-xs btn-outline"
+                      hx-post="/api/admin/guardians/{{ l.id }}/verify?verified={{ 'false' if l.verified else 'true' }}"
+                      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+                {{ 'Revoke' if l.verified else 'Verify' }}
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No guardian links", "Linked parent and guardian accounts appear here.") }}
+    {% endif %}
+  </section>
+</div>
+
+{% if cadets %}
+<dialog id="guardian_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Provision &amp; Link Guardian</h3>
+    <form hx-post="/api/admin/guardians" hx-target="#guardian-result" hx-swap="innerHTML" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3" onsubmit="document.getElementById('guardian_modal').close()">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      <input type="text" name="parent_name" placeholder="Guardian full name" class="input input-bordered input-sm w-full" required />
+      <input type="email" name="parent_email" placeholder="Guardian email" class="input input-bordered input-sm w-full" required />
+      <select name="relationship_label" class="select select-bordered select-sm w-full">
+        <option value="GUARDIAN">Guardian</option>
+        <option value="MOTHER">Mother</option>
+        <option value="FATHER">Father</option>
+        <option value="OTHER">Other</option>
+      </select>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('guardian_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Create &amp; Link</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="consent_req_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Request Guardian Consent</h3>
+    <form hx-post="/api/parent/consents/request" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      <div class="grid grid-cols-2 gap-2">
+        <select name="consent_type" class="select select-bordered select-sm w-full">
+          <option value="CAMP">Camp</option>
+          <option value="TRAVEL">Travel</option>
+          <option value="MEDICAL">Medical</option>
+          <option value="GENERAL">General</option>
+        </select>
+        <input type="date" name="deadline" class="input input-bordered input-sm w-full" />
+      </div>
+      <input type="text" name="title" placeholder="Consent title" class="input input-bordered input-sm w-full" required />
+      <textarea name="details" rows="2" placeholder="Details / indemnity brief" class="textarea textarea-bordered textarea-sm w-full"></textarea>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('consent_req_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Send Request</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

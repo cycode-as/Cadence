@@ -2,17 +2,44 @@
 {% block title %}Cadet Roster — CADENCE{% endblock %}
 {% block content %}
 <div class="container mx-auto px-4 py-6 max-w-6xl">
-  <h1 class="text-2xl font-bold mb-6">Cadet Roster</h1>
-  <div class="mb-4">
-    <input type="text" placeholder="Search cadets..." class="input input-bordered w-full max-w-xs" />
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+    <h1 class="text-2xl font-bold">Cadet Roster</h1>
+    {% if user and user.role in ['ANO', 'CO'] %}
+    <div class="flex flex-wrap gap-2">
+      <a href="/admin/users" class="btn btn-sm btn-cadence">Manage Accounts</a>
+      <a href="/admin/import" class="btn btn-sm btn-outline">Import CSV</a>
+    </div>
+    {% endif %}
   </div>
-  {% from 'components/data_table.html' import render_data_table %}
-  {{ render_data_table(columns=[
-    {'key': 'cadet_no', 'label': 'Cadet No'},
-    {'key': 'full_name', 'label': 'Name'},
-    {'key': 'rank', 'label': 'Rank'},
-    {'key': 'squad', 'label': 'Squad'},
-    {'key': 'actions', 'label': 'Actions', 'sortable': false}
-  ], rows=cadets) }}
+  <form
+    id="roster-filter-form"
+    method="get"
+    action="/admin/roster"
+    class="mb-4 flex flex-wrap items-center gap-3"
+    hx-get="/fragments/admin/roster"
+    hx-trigger="keyup changed delay:300ms from:input[name='q'], search from:input[name='q'], change from:select[name='rank'], submit"
+    hx-target="#roster-table-container"
+    hx-swap="outerHTML"
+    hx-indicator="#roster-search-spinner"
+  >
+    <input
+      type="search"
+      name="q"
+      value="{{ q | default('') }}"
+      placeholder="Search by name or cadet no..."
+      aria-label="Search cadets"
+      class="input input-bordered w-full max-w-xs"
+    />
+    <select name="rank" aria-label="Filter by rank" class="select select-bordered">
+      <option value="">All Ranks</option>
+      {% for r in ranks | default([]) %}
+      <option value="{{ r }}" {% if rank == r %}selected{% endif %}>{{ r }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-cadence btn-sm">Search</button>
+    <a href="/admin/roster" class="btn btn-ghost btn-sm">Reset</a>
+    <span id="roster-search-spinner" class="loading loading-spinner loading-sm htmx-indicator"></span>
+  </form>
+  {% include "fragments/admin/roster_table.html" %}
 </div>
 {% endblock %}

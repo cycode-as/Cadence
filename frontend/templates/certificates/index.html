@@ -1,29 +1,61 @@
 {% extends "base.html" %}
-{% from "components/data_table.html" import render_data_table %}
+{% from "components/empty_state.html" import render_empty %}
 {% block title %}Certificates — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
-  <div>
-    <h1 class="text-2xl font-bold">NCC Certificate Records</h1>
-    <p class="text-sm text-[var(--cadence-muted)]">Issued A, B, and C Certificate records and verification codes.</p>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Issued Certificates</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Official NCC exam, camp, and merit certificates.</p>
+    </div>
+    {% if can_manage and cadets %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('cert_modal').showModal()">Issue Certificate</button>
+    {% endif %}
   </div>
 
-  {% if selected_cert %}
-  <div class="cadence-card p-6 border-l-4 border-l-[#4A5D23]">
-    <div class="text-xs uppercase tracking-wider text-[var(--cadence-muted)]">Certificate Record</div>
-    <h2 class="text-xl font-bold mt-1">{{ selected_cert.level }} Certificate — {{ selected_cert.cadet_name }}</h2>
-    <p class="text-sm mt-1">Grade: <strong>{{ selected_cert.grade }}</strong> &middot; Serial: <code>{{ selected_cert.serial_no }}</code></p>
+  {% if certificates %}
+  <div class="cadence-card p-4 overflow-x-auto">
+    <table class="table table-sm table-zebra">
+      <thead><tr><th>Cert No</th><th>Title</th><th>Cadet</th><th>Type</th><th>Issued</th><th class="text-right">View</th></tr></thead>
+      <tbody>
+        {% for c in certificates %}
+        <tr>
+          <td class="font-mono text-xs">{{ c.certificate_no }}</td>
+          <td class="font-medium">{{ c.title }}</td>
+          <td>{{ c.cadet_name }} ({{ c.cadet_no }})</td>
+          <td><span class="badge badge-xs badge-khaki">{{ c.cert_type }}</span></td>
+          <td class="text-xs">{{ c.issued_date }}</td>
+          <td class="text-right"><a href="/certificates/{{ c.id }}" class="btn btn-xs btn-outline">Print Card</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
+  {% else %}
+    {{ render_empty("No certificates issued", "Issued NCC certificates will appear here.") }}
   {% endif %}
-
-  <section class="cadence-card p-5">
-    {{ render_data_table(columns=[
-      {"key": "serial_no", "label": "Serial No"},
-      {"key": "cadet_name", "label": "Cadet"},
-      {"key": "level", "label": "Level"},
-      {"key": "grade", "label": "Grade"},
-      {"key": "issued_on", "label": "Issued"}
-    ], rows=certificates) }}
-  </section>
 </div>
+
+{% if can_manage and cadets %}
+<dialog id="cert_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Issue NCC Certificate</h3>
+    <form hx-post="/api/certificates" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for c in cadets %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}
+      </select>
+      <input type="text" name="title" placeholder="Certificate Title" class="input input-bordered input-sm w-full" required />
+      <div class="grid grid-cols-2 gap-2">
+        <select name="cert_type" class="select select-bordered select-sm"><option value="MERIT">MERIT</option><option value="CAMP">CAMP</option><option value="EXAM_CERT">EXAM_CERT</option><option value="ACHIEVEMENT">ACHIEVEMENT</option></select>
+        <input type="text" name="issuer" value="NCC Battalion HQ" class="input input-bordered input-sm" required />
+      </div>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('cert_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Issue</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}

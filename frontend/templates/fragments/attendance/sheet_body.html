@@ -1,9 +1,50 @@
-<div id="sheet-{{ entity_id }}" hx-trigger="attendance.updated from:body" hx-get="/fragments/attendance/sheet/{{ entity_id }}/body" hx-swap="outerHTML">
+<div id="sheet-body-{{ entity_id }}" class="overflow-x-auto">
+  {% if saved_message %}
+  <div role="status" class="alert alert-success text-sm mb-3 py-2">
+    <span>{{ saved_message }}</span>
+  </div>
+  {% endif %}
   <table class="table table-zebra w-full">
-    <thead><tr><th>Cadet</th><th>Status</th><th>Remark</th></tr></thead>
+    <thead>
+      <tr>
+        <th>Cadet No</th>
+        <th>Name</th>
+        <th>Rank</th>
+        <th>Status</th>
+        <th>Remark</th>
+      </tr>
+    </thead>
     <tbody>
-      {% for rec in records %}
-      <tr><td>{{ rec.full_name }}</td><td>{{ rec.status }}</td><td>{{ rec.remark }}</td></tr>
+      {% for record in records %}
+      <tr>
+        <td class="font-mono text-xs">{{ record.cadet_no | default('—') }}</td>
+        <td class="font-medium">{{ record.full_name }}</td>
+        <td><span class="badge badge-sm badge-outline">{{ record.rank | default('CADET') }}</span></td>
+        <td>
+          <select
+            name="status_{{ record.cadet_user_id }}"
+            class="select select-sm select-bordered"
+            {% if not allowed_actions or 'EDIT' not in allowed_actions %}disabled{% endif %}
+            aria-label="Attendance status for {{ record.full_name }}"
+          >
+            <option value="PRESENT" {% if record.status == 'PRESENT' %}selected{% endif %}>Present</option>
+            <option value="ABSENT" {% if record.status == 'ABSENT' %}selected{% endif %}>Absent</option>
+            <option value="LATE" {% if record.status == 'LATE' %}selected{% endif %}>Late</option>
+            <option value="LEAVE" {% if record.status == 'LEAVE' %}selected{% endif %}>On Leave</option>
+          </select>
+        </td>
+        <td>
+          <input
+            type="text"
+            name="remark_{{ record.cadet_user_id }}"
+            value="{{ record.remark | default('') }}"
+            placeholder="Optional"
+            class="input input-sm input-bordered w-full max-w-xs"
+            {% if not allowed_actions or 'EDIT' not in allowed_actions %}disabled{% endif %}
+            aria-label="Remark for {{ record.full_name }}"
+          />
+        </td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>

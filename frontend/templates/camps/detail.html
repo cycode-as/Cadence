@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}{{ camp.title }} — Camp Details — CADENCE{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <a href="/camps" class="link text-xs text-[var(--cadence-muted)]">&larr; Back to Camps</a>
+      <h1 class="text-2xl font-bold mt-1">{{ camp.title }}</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">{{ camp.camp_type }} &middot; {{ camp.location }} &middot; {{ camp.start_date }} to {{ camp.end_date }}</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {% if can_apply and camp.status == 'OPEN' %}
+      <form hx-post="/api/camps/{{ camp.id }}/apply" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <button type="submit" class="btn btn-sm btn-cadence">Apply for Camp</button>
+      </form>
+      {% endif %}
+      {% if can_manage and cadets %}
+      <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('nominate_modal').showModal()">Nominate Cadet</button>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <section class="cadence-card p-5 space-y-2">
+      <h2 class="text-base font-bold">Camp Overview</h2>
+      <p class="text-sm"><strong>Status:</strong> {{ camp.status }}</p>
+      <p class="text-sm"><strong>Capacity:</strong> {{ camp.approved_count }} / {{ camp.capacity }} filled</p>
+      <p class="text-sm text-[var(--cadence-muted)]">{{ camp.eligibility_notes or 'Open to active unit/contingent cadets.' }}</p>
+      {% if camp.latitude is not none and camp.longitude is not none %}
+      <div class="pt-2">
+        <a
+          href="https://www.openstreetmap.org/?mlat={{ camp.latitude }}&mlon={{ camp.longitude }}#map=13/{{ camp.latitude }}/{{ camp.longitude }}"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-xs btn-outline"
+        >Open Venue Coordinates in Map</a>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="cadence-card p-5 lg:col-span-2">
+      <h2 class="text-base font-bold mb-3">Registrations &amp; Nominations</h2>
+      {% if camp.applications %}
+      <div class="overflow-x-auto">
+        <table class="table table-sm table-zebra">
+          <thead>
+            <tr>
+              <th>Cadet</th>
+              <th>Mode</th>
+              <th>Status</th>
+              {% if can_manage %}<th class="text-right">Decision</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for app in camp.applications %}
+            <tr>
+              <td>
+                <div class="font-medium">{{ app.cadet_name }}</div>
+                <div class="text-xs text-[var(--cadence-muted)]">{{ app.cadet_no }}</div>
+              </td>
+              <td><span class="badge badge-xs badge-outline">{{ app.mode }}</span></td>
+              <td><span class="badge badge-xs badge-khaki">{{ app.status }}</span></td>
+              {% if can_manage %}
+              <td class="text-right">
+                <div class="inline-flex gap-1">
+                  {% if app.status in ['APPLIED', 'NOMINATED'] %}
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-success"
+                    hx-post="/api/camps/applications/{{ app.id }}/decide"
+                    hx-vals='{"status": "APPROVED"}'
+                    hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+                  >Approve</button>
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-error btn-outline"
+                    hx-post="/api/camps/applications/{{ app.id }}/decide"
+                    hx-vals='{"status": "REJECTED"}'
+                    hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+                  >Reject</button>
+                  {% elif app.status == 'APPROVED' %}
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-outline"
+                    hx-post="/api/camps/applications/{{ app.id }}/decide"
+                    hx-vals='{"status": "ATTENDED"}'
+                    hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+                  >Mark Attended</button>
+                  {% endif %}
+                </div>
+              </td>
+              {% endif %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ render_empty("No applications yet", "Applications and officer nominations will appear here.") }}
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+{% if can_manage and cadets %}
+<dialog id="nominate_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Nominate Cadet for {{ camp.title }}</h3>
+    <form hx-post="/api/camps/{{ camp.id }}/nominate" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for c in cadets %}
+        <option value="{{ c.id }}">{{ c.label }}</option>
+        {% endfor %}
+      </select>
+      <textarea name="notes" rows="2" placeholder="Nomination remarks..." class="textarea textarea-bordered w-full textarea-sm"></textarea>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('nominate_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Nominate</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}

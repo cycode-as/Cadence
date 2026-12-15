@@ -17,10 +17,13 @@
   function restoreScrollPosition() {
     const cached = sessionStorage.getItem(SCROLL_CACHE_KEY);
     if (!cached) return;
-    
-    const data = JSON.parse(cached);
-    if (data.path === window.location.pathname && Date.now() - data.timestamp < 60000) {
-      window.scrollTo(0, data.position);
+    try {
+      const data = JSON.parse(cached);
+      if (data && data.path === window.location.pathname && Date.now() - data.timestamp < 60000) {
+        window.scrollTo(0, data.position);
+        sessionStorage.removeItem(SCROLL_CACHE_KEY);
+      }
+    } catch (_e) {
       sessionStorage.removeItem(SCROLL_CACHE_KEY);
     }
   }

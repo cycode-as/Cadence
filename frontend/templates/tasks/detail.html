@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ task.title }} — CADENCE{% endblock %}
+{% block content %}
+<div class="container mx-auto px-4 py-6 max-w-4xl space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <a href="/tasks" class="link text-xs text-[var(--cadence-muted)]">&larr; Back to Tasks</a>
+      <h1 class="text-2xl font-bold mt-1">{{ task.title }}</h1>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="badge badge-outline">{{ task.priority }}</span>
+      <span class="badge {{ 'badge-success' if task.status == 'DONE' else ('badge-warning' if task.status == 'IN_PROGRESS' else 'badge-ghost') }}">
+        {{ task.status }}
+      </span>
+    </div>
+  </div>
+
+  <div class="cadence-card p-6">
+    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+      <div>
+        <dt class="font-semibold text-[var(--cadence-muted)]">Assigned By</dt>
+        <dd class="mt-0.5">{{ task.creator_name or 'Officer' }}</dd>
+      </div>
+      <div>
+        <dt class="font-semibold text-[var(--cadence-muted)]">Assignee</dt>
+        <dd class="mt-0.5">{{ task.assignee_name or 'Squad-wide' }}</dd>
+      </div>
+      <div>
+        <dt class="font-semibold text-[var(--cadence-muted)]">Due Date</dt>
+        <dd class="mt-0.5">{{ task.due_date if task.due_date else 'No due date' }}</dd>
+      </div>
+      <div>
+        <dt class="font-semibold text-[var(--cadence-muted)]">Submitted At</dt>
+        <dd class="mt-0.5">{{ (task.submitted_at.isoformat() | format_ist('%d %b %Y %H:%M IST')) if task.submitted_at else 'Not yet submitted' }}</dd>
+      </div>
+      <div class="sm:col-span-2">
+        <dt class="font-semibold text-[var(--cadence-muted)]">Instructions</dt>
+        <dd class="mt-1 whitespace-pre-line">{{ task.description or 'No additional instructions.' }}</dd>
+      </div>
+      {% if task.submission_text %}
+      <div class="sm:col-span-2 border-t border-[var(--cadence-border)] pt-3">
+        <dt class="font-semibold text-[var(--cadence-muted)]">Submitted Work</dt>
+        <dd class="mt-1 whitespace-pre-line">{{ task.submission_text }}</dd>
+      </div>
+      {% endif %}
+      {% if task.feedback %}
+      <div class="sm:col-span-2 border-t border-[var(--cadence-border)] pt-3">
+        <dt class="font-semibold text-[var(--cadence-muted)]">Review Feedback</dt>
+        <dd class="mt-1 whitespace-pre-line">{{ task.feedback }}</dd>
+      </div>
+      {% endif %}
+    </dl>
+  </div>
+
+  <div id="task-action-result" aria-live="polite"></div>
+
+  {% if can_start %}
+  <div class="cadence-card p-5 flex items-center justify-between gap-4">
+    <div>
+      <h2 class="font-bold text-sm">Ready to start?</h2>
+      <p class="text-xs text-[var(--cadence-muted)]">Mark this task as In Progress while you work on it.</p>
+    </div>
+    <button
+      type="button"
+      class="btn btn-outline btn-sm"
+      hx-patch="/tasks/{{ task.id }}"
+      hx-vals='{"status": "IN_PROGRESS"}'
+      hx-target="#task-action-result"
+      hx-swap="innerHTML"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+    >
+      Start Progress
+    </button>
+  </div>
+  {% endif %}
+
+  {% if can_submit %}
+  <section class="cadence-card p-6" aria-labelledby="task-submit-heading">
+    <h2 id="task-submit-heading" class="text-base font-bold mb-3">Submit Completed Work</h2>
+    <form
+      hx-post="/tasks/{{ task.id }}/submit"
+      hx-target="#task-action-result"
+      hx-swap="innerHTML"
+      hx-indicator="#task-submit-spinner"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+      class="space-y-4"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div>
+        <label for="submission-text" class="label pb-1"><span class="label-text font-medium">Completion Summary</span></label>
+        <textarea
+          id="submission-text"
+          name="submission_text"
+          rows="4"
+          required
+          minlength="5"
+          placeholder="Describe the completed work for officer review..."
+          class="textarea textarea-bordered w-full"
+        >{{ task.submission_text or '' }}</textarea>
+      </div>
+      <div class="flex justify-end">
+        <button type="submit" class="btn btn-cadence btn-sm gap-2">
+          <span id="task-submit-spinner" class="loading loading-spinner loading-xs htmx-indicator"></span>
+          Submit Work
+        </button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if can_review %}
+  <section class="cadence-card p-6" aria-labelledby="task-review-heading">
+    <h2 id="task-review-heading" class="text-base font-bold mb-3">Review Task</h2>
+    <form
+      hx-post="/tasks/{{ task.id }}/review"
+      hx-target="#task-action-result"
+      hx-swap="innerHTML"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+      class="space-y-4"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div>
+        <label for="review-feedback" class="label pb-1"><span class="label-text font-medium">Review Feedback (Optional)</span></label>
+        <textarea
+          id="review-feedback"
+          name="feedback"
+          rows="3"
+          placeholder="Add completion notes or revision instructions..."
+          class="textarea textarea-bordered w-full"
+        ></textarea>
+      </div>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button type="submit" name="status" value="DONE" class="btn btn-success btn-sm">Approve (Done)</button>
+        <button type="submit" name="status" value="TODO" class="btn btn-warning btn-sm">Return for Revision</button>
+        <button type="submit" name="status" value="CANCELLED" class="btn btn-outline btn-sm">Cancel Task</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

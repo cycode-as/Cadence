@@ -1,32 +1,71 @@
 {% extends "base.html" %}
 {% block title %}Reports — CADENCE{% endblock %}
 {% block content %}
-<div class="container mx-auto px-4 py-6 max-w-4xl">
+<div class="container mx-auto px-4 py-6 max-w-5xl">
   <h1 class="text-2xl font-bold mb-6">Unit Reports</h1>
-  <form class="cadence-card p-6 mb-6">
+  <form
+    id="reports-filter-form"
+    method="get"
+    action="/reports"
+    class="cadence-card p-6 mb-6"
+    hx-get="/fragments/reports/preview"
+    hx-trigger="change, submit"
+    hx-target="#reports-preview-container"
+    hx-swap="outerHTML"
+    hx-indicator="#reports-spinner"
+    oninput="syncReportExportLinks()"
+    onchange="syncReportExportLinks()"
+  >
     <div class="grid md:grid-cols-3 gap-4">
       <div>
-        <label class="label"><span class="label-text">From Date</span></label>
-        <input type="date" name="from" class="input input-bordered w-full" />
+        <label for="report-from" class="label"><span class="label-text">From Date</span></label>
+        <input id="report-from" type="date" name="from" value="{{ from_date | default('') }}" class="input input-bordered w-full" />
       </div>
       <div>
-        <label class="label"><span class="label-text">To Date</span></label>
-        <input type="date" name="to" class="input input-bordered w-full" />
+        <label for="report-to" class="label"><span class="label-text">To Date</span></label>
+        <input id="report-to" type="date" name="to" value="{{ to_date | default('') }}" class="input input-bordered w-full" />
       </div>
       <div>
-        <label class="label"><span class="label-text">Level</span></label>
-        <select name="level" class="select select-bordered w-full">
-          <option value="battalion">Battalion</option>
-          <option value="contingent">Contingent</option>
-          <option value="company">Company</option>
-          <option value="squad">Squad</option>
+        <label for="report-level" class="label"><span class="label-text">Level</span></label>
+        <select id="report-level" name="level" class="select select-bordered w-full">
+          {% set sel_level = level | default('battalion') %}
+          <option value="battalion" {% if sel_level == 'battalion' %}selected{% endif %}>Battalion</option>
+          <option value="contingent" {% if sel_level == 'contingent' %}selected{% endif %}>Contingent</option>
+          <option value="company" {% if sel_level == 'company' %}selected{% endif %}>Company</option>
+          <option value="squad" {% if sel_level == 'squad' %}selected{% endif %}>Squad</option>
         </select>
       </div>
     </div>
-    <div class="mt-6 flex gap-3">
-      <a href="/api/reports/attendance?format=csv" class="btn btn-outline">Download Attendance CSV</a>
-      <a href="/api/reports/leave-stats?format=csv" class="btn btn-outline">Download Leave Stats CSV</a>
+    <div class="mt-6 flex flex-wrap items-center gap-3">
+      <button type="submit" class="btn btn-cadence btn-sm gap-2">
+        <span id="reports-spinner" class="loading loading-spinner loading-xs htmx-indicator"></span>
+        Apply Filters
+      </button>
+      <a href="/reports" class="btn btn-ghost btn-sm">Reset</a>
+      <a id="btn-download-attendance-csv" href="/api/reports/attendance?{{ report_query | default('format=csv') }}" class="btn btn-outline btn-sm">Download Attendance CSV</a>
+      <a id="btn-download-leave-csv" href="/api/reports/leave-stats?{{ report_query | default('format=csv') }}" class="btn btn-outline btn-sm">Download Leave Stats CSV</a>
     </div>
   </form>
+  {% include "fragments/reports/preview.html" %}
 </div>
+<script>
+  function syncReportExportLinks() {
+    const form = document.getElementById("reports-filter-form");
+    if (!form) return;
+    const params = new URLSearchParams();
+    params.set("format", "csv");
+    const fromVal = form.querySelector("[name='from']")?.value;
+    const toVal = form.querySelector("[name='to']")?.value;
+    const levelVal = form.querySelector("[name='level']")?.value;
+    if (fromVal) params.set("from", fromVal);
+    if (toVal) params.set("to", toVal);
+    if (levelVal) params.set("level", levelVal);
+    const qs = params.toString();
+    const attBtn = document.getElementById("btn-download-attendance-csv");
+    const leaveBtn = document.getElementById("btn-download-leave-csv");
+    if (attBtn) attBtn.href = "/api/reports/attendance?" + qs;
+    if (leaveBtn) leaveBtn.href = "/api/reports/leave-stats?" + qs;
+  }
+  document.addEventListener("DOMContentLoaded", syncReportExportLinks);
+</script>
 {% endblock %}

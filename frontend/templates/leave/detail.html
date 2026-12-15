@@ -16,12 +16,36 @@
     {% from 'components/status_timeline.html' import render_status_timeline %}
     {{ render_status_timeline(leave.timeline, leave.id, '/fragments/leave/' ~ leave.id ~ '/timeline', "Approval Chain") }}
     {% if allowed_actions | length > 0 %}
-    <div class="flex gap-3 justify-end">
+    <div id="form-error-banner" role="alert" class="alert alert-error text-sm hidden"></div>
+    {% if 'REJECT' in allowed_actions or 'ESCALATE' in allowed_actions %}
+    <div class="cadence-card p-4">
+      <label for="leave-decision-reason" class="label pt-0">
+        <span class="label-text font-medium">Decision / Escalation Note (required to reject, min 5 characters)</span>
+      </label>
+      <input
+        id="leave-decision-reason"
+        name="reason"
+        type="text"
+        placeholder="Enter reason or escalation note..."
+        class="input input-sm input-bordered w-full"
+      />
+    </div>
+    {% endif %}
+    <div class="flex flex-wrap gap-3 justify-end" hx-on::before-request="document.getElementById('form-error-banner')?.classList.add('hidden')">
+      {% if 'FORWARD' in allowed_actions %}
+      <button class="btn btn-cadence" hx-post="/api/leave/{{ leave.id }}/forward" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Forward</button>
+      {% endif %}
+      {% if 'ESCALATE' in allowed_actions %}
+      <button class="btn btn-warning" hx-post="/api/leave/{{ leave.id }}/escalate" hx-include="#leave-decision-reason" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Escalate to CO</button>
+      {% endif %}
       {% if 'APPROVE' in allowed_actions %}
       <button class="btn btn-success" hx-post="/api/leave/{{ leave.id }}/approve" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Approve</button>
       {% endif %}
       {% if 'REJECT' in allowed_actions %}
-      <button class="btn btn-error" hx-post="/api/leave/{{ leave.id }}/reject" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Reject</button>
+      <button class="btn btn-error" hx-post="/api/leave/{{ leave.id }}/reject" hx-include="#leave-decision-reason" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Reject</button>
+      {% endif %}
+      {% if 'CANCEL' in allowed_actions %}
+      <button class="btn btn-outline" hx-post="/api/leave/{{ leave.id }}/cancel" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Cancel Request</button>
       {% endif %}
     </div>
     {% endif %}

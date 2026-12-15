@@ -15,6 +15,6 @@
 </div>
 {% endmacro %}
 
-{% macro render_empty_state(title="No records found", icon_path=None, description="There is nothing to display right now.", action_href=None, action_label=None) %}
-{{ render_empty(title=title, description=description, action_href=action_href, action_label=action_label) }}
+{% macro render_empty_state(title="No records found", description="There is nothing to display right now.", action_href=None, action_label=None) %}
+  {{ render_empty(title=title, description=description, action_href=action_href, action_label=action_label) }}
 {% endmacro %}

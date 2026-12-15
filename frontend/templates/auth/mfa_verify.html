@@ -58,6 +58,7 @@
       <button
         type="button"
         hx-post="/auth/mfa/email-otp"
+        hx-headers='{"X-CSRF-Token": "{{ csrf_token | default('') }}"}'
         hx-target="#email-otp-status"
         hx-swap="innerHTML"
         onclick="document.getElementById('mfa-method-input').value='email'"

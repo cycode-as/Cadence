@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Tasks — CADENCE{% endblock %}
+{% block content %}
+<div class="container mx-auto px-4 py-6 max-w-6xl space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-bold">Operational Tasks</h1>
+    {% if can_create_task %}
+    <button
+      type="button"
+      class="btn btn-cadence btn-sm"
+      onclick="document.getElementById('task-create-panel').classList.toggle('hidden')"
+    >
+      + Assign Task
+    </button>
+    {% endif %}
+  </div>
+
+  {% if can_create_task %}
+  <section id="task-create-panel" class="cadence-card p-5 hidden" aria-labelledby="task-create-heading">
+    <h2 id="task-create-heading" class="text-base font-bold mb-3">Assign New Task</h2>
+    <form
+      hx-post="/tasks"
+      hx-target="#task-create-result"
+      hx-swap="innerHTML"
+      hx-indicator="#task-create-spinner"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+      class="grid grid-cols-1 md:grid-cols-2 gap-4"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div class="md:col-span-2">
+        <label for="task-title" class="label pb-1"><span class="label-text font-medium">Task Title</span></label>
+        <input id="task-title" type="text" name="title" required minlength="3" maxlength="255" placeholder="e.g., Inspect Guard Room Equipment" class="input input-bordered w-full input-sm sm:input-md" />
+      </div>
+      <div>
+        <label for="task-priority" class="label pb-1"><span class="label-text font-medium">Priority</span></label>
+        <select id="task-priority" name="priority" class="select select-bordered w-full select-sm sm:select-md">
+          {% for pr in priority_choices %}
+          <option value="{{ pr }}" {% if pr == 'MEDIUM' %}selected{% endif %}>{{ pr }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="task-due-date" class="label pb-1"><span class="label-text font-medium">Due Date</span></label>
+        <input id="task-due-date" type="date" name="due_date" value="{{ default_due_date | default('') }}" class="input input-bordered w-full input-sm sm:input-md" />
+      </div>
+      <div>
+        <label for="task-squad" class="label pb-1"><span class="label-text font-medium">Squad (Optional)</span></label>
+        <select id="task-squad" name="squad_id" class="select select-bordered w-full select-sm sm:select-md">
+          <option value="">Any / Unit Scope</option>
+          {% for sq in squads %}
+          <option value="{{ sq.id }}">{{ sq.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="task-assignee" class="label pb-1"><span class="label-text font-medium">Assignee Cadet (Optional)</span></label>
+        <select id="task-assignee" name="assignee_id" class="select select-bordered w-full select-sm sm:select-md">
+          <option value="">Squad-Wide Assignment</option>
+          {% for c in assignees %}
+          <option value="{{ c.user_id }}">{{ c.full_name }} ({{ c.cadet_no }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="md:col-span-2">
+        <label for="task-description" class="label pb-1"><span class="label-text font-medium">Instructions / Details</span></label>
+        <textarea id="task-description" name="description" rows="3" class="textarea textarea-bordered w-full" placeholder="Describe deliverables and inspection standards"></textarea>
+      </div>
+      <div class="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
+        <div id="task-create-result" class="flex-1" aria-live="polite"></div>
+        <button type="submit" class="btn btn-cadence btn-sm gap-2">
+          <span id="task-create-spinner" class="loading loading-spinner loading-xs htmx-indicator"></span>
+          Assign Task
+        </button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  <div class="flex flex-wrap gap-2">
+    <a href="/tasks" class="btn btn-xs sm:btn-sm {{ 'btn-cadence' if active_status == 'ALL' else 'btn-outline' }}">All</a>
+    {% for st in status_choices %}
+    <a href="/tasks?status={{ st }}" class="btn btn-xs sm:btn-sm {{ 'btn-cadence' if active_status == st else 'btn-outline' }}">{{ st | replace('_', ' ') }}</a>
+    {% endfor %}
+  </div>
+
+  {% if tasks | length == 0 %}
+  {% from 'components/empty_state.html' import render_empty_state %}
+  <div class="cadence-card p-8 text-center">
+    {{ render_empty_state('No tasks found in this view') }}
+  </div>
+  {% else %}
+  <div class="cadence-card p-0 overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="table table-zebra w-full">
+        <thead>
+          <tr>
+            <th>Title</th>
+            <th>Assignee</th>
+            <th>Priority</th>
+            <th>Status</th>
+            <th>Due Date</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in tasks %}
+          <tr>
+            <td class="font-medium">{{ t.title }}</td>
+            <td>{{ t.assignee_name or 'Squad-wide' }}</td>
+            <td><span class="badge badge-xs badge-outline">{{ t.priority }}</span></td>
+            <td>
+              <span class="badge badge-sm {{ 'badge-success' if t.status == 'DONE' else ('badge-warning' if t.status == 'IN_PROGRESS' else 'badge-ghost') }}">
+                {{ t.status }}
+              </span>
+            </td>
+            <td>{{ t.due_date if t.due_date else '—' }}</td>
+            <td><a href="/tasks/{{ t.id }}" class="btn btn-xs btn-cadence">Open</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

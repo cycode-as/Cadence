@@ -1,21 +1,86 @@
 {% extends "base.html" %}
-{% from "components/data_table.html" import render_data_table %}
-{% block title %}Achievements &amp; Commendations — CADENCE{% endblock %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Achievements &amp; Awards — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
-  <div>
-    <h1 class="text-2xl font-bold">Cadet Achievements &amp; Commendations</h1>
-    <p class="text-sm text-[var(--cadence-muted)]">Medals, drill trophies, firing awards, and battalion commendations.</p>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Achievements &amp; Commendations</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Medals, competitions, camp honours, and command commendations across your scope.</p>
+    </div>
+    {% if can_record and cadets %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('achievement_modal').showModal()">Record Achievement</button>
+    {% endif %}
   </div>
 
-  <section class="cadence-card p-5">
-    {{ render_data_table(columns=[
-      {"key": "cadet_name", "label": "Cadet"},
-      {"key": "title", "label": "Award / Medal"},
-      {"key": "level", "label": "Level"},
-      {"key": "issuer", "label": "Issued By"},
-      {"key": "date_label", "label": "Date"}
-    ], rows=achievements) }}
-  </section>
+  {% if achievements %}
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+    {% for a in achievements %}
+    <div class="cadence-card p-5 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="badge badge-xs badge-khaki">{{ a.category }}</span>
+        <span class="badge badge-xs badge-outline">{{ a.level }}</span>
+      </div>
+      <h2 class="text-base font-bold">{{ a.title }}</h2>
+      <div class="text-sm text-[var(--cadence-muted)]">
+        <a href="/cadets/{{ a.cadet_id }}" class="link link-hover font-medium">{{ a.cadet_name }}</a>
+        <span>({{ a.cadet_no }})</span>
+      </div>
+      {% if a.description %}
+      <p class="text-xs text-[var(--cadence-muted)]">{{ a.description }}</p>
+      {% endif %}
+      <div class="pt-2 border-t border-[var(--cadence-border)] flex items-center justify-between text-xs text-[var(--cadence-muted)]">
+        <span>{{ a.issuer }}</span>
+        <span>{{ a.awarded_date }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+    <div class="cadence-card p-6">
+      {{ render_empty("No achievements recorded", "Recorded medals, camp prizes, and unit commendations will appear here.") }}
+    </div>
+  {% endif %}
 </div>
+
+{% if can_record and cadets %}
+<dialog id="achievement_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Record Cadet Achievement</h3>
+    <form hx-post="/api/achievements" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }})</option>
+        {% endfor %}
+      </select>
+      <input type="text" name="title" placeholder="Achievement title" class="input input-bordered input-sm w-full" required />
+      <div class="grid grid-cols-2 gap-2">
+        <select name="category" class="select select-bordered select-sm w-full">
+          <option value="COMMENDATION">Commendation</option>
+          <option value="AWARD">Award / Medal</option>
+          <option value="COMPETITION">Competition</option>
+          <option value="CAMP">Camp Honour</option>
+          <option value="DRILL">Drill Distinction</option>
+        </select>
+        <select name="level" class="select select-bordered select-sm w-full">
+          <option value="UNIT">Unit</option>
+          <option value="CONTINGENT">Contingent</option>
+          <option value="DIRECTORATE">Directorate</option>
+          <option value="NATIONAL">National / RDC</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="awarded_date" class="input input-bordered input-sm w-full" required />
+        <input type="text" name="issuer" placeholder="Issuing authority" class="input input-bordered input-sm w-full" required />
+      </div>
+      <textarea name="description" rows="2" placeholder="Citation / details (optional)" class="textarea textarea-bordered textarea-sm w-full"></textarea>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('achievement_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Save Achievement</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}

@@ -56,6 +56,7 @@
 {% block scripts %}
 <script>
   function emitLiveTarget(eventName, entityId) {
+<<<<<<< HEAD
     if (!entityId && eventName !== "notice.created") {
       if (window.CadenceToast) {
         window.CadenceToast.show({ title: "Missing ID", message: "Please provide an entity ID.", type: "warning" });
@@ -64,6 +65,10 @@
     }
     if (window.CadenceWS && typeof window.CadenceWS.emitDevFallback === "function") {
       window.CadenceWS.emitDevFallback(eventName, { entity_id: entityId || "" });
+=======
+    if (window.CadenceWS && typeof window.CadenceWS.emitDevFallback === "function") {
+      window.CadenceWS.emitDevFallback(eventName, { entity_id: entityId });
+>>>>>>> origin/main
     }
   }
 </script>

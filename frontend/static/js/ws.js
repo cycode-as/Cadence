@@ -76,6 +76,9 @@
           window.htmx.trigger(el, "refresh");
         }
       });
+      if (document.body) {
+        window.htmx.trigger(document.body, payload.event);
+      }
     }
 
     document.dispatchEvent(

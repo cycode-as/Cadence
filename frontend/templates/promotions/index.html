@@ -1,26 +1,113 @@
 {% extends "base.html" %}
-{% from "components/data_table.html" import render_data_table %}
-{% block title %}Rank Promotions — CADENCE{% endblock %}
+{% from "components/empty_state.html" import render_empty %}
+{% block title %}Promotions &amp; Eligibility — CADENCE{% endblock %}
 {% block content %}
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-2xl font-bold">Rank Promotion Proposals</h1>
-      <p class="text-sm text-[var(--cadence-muted)]">JUO proposals and ANO rank management actions.</p>
+      <h1 class="text-2xl font-bold">Promotion Proposals &amp; Rank Eligibility</h1>
+      <p class="text-sm text-[var(--cadence-muted)]">Database-verified promotion readiness and ANO/CO rank approval workflow.</p>
     </div>
-    {% if user.role == "ANO" %}
-    <a href="/cadets/usr-kavya-singh-2025-0211/rank" class="btn btn-sm btn-cadence">Manage Kavya Rank</a>
+    {% if can_propose and cadets %}
+    <button type="button" class="btn btn-sm btn-cadence" onclick="document.getElementById('promo_modal').showModal()">Propose Promotion</button>
     {% endif %}
   </div>
 
   <section class="cadence-card p-5">
-    {{ render_data_table(columns=[
-      {"key": "cadet_name", "label": "Cadet"},
-      {"key": "from_rank", "label": "From"},
-      {"key": "to_rank", "label": "Proposed Rank"},
-      {"key": "proposed_by", "label": "Proposed By"},
-      {"key": "status", "label": "Status"}
-    ], rows=proposals) }}
+    <h2 class="text-base font-bold mb-3">Promotion Proposals</h2>
+    {% if proposals %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead>
+          <tr><th>Cadet</th><th>Transition</th><th>Reason</th><th>Proposed By</th><th>Status</th>{% if can_decide %}<th>Decision</th>{% endif %}</tr>
+        </thead>
+        <tbody>
+          {% for p in proposals %}
+          <tr>
+            <td><a href="/cadets/{{ p.cadet_id }}" class="link link-hover font-medium">{{ p.cadet_name }}</a><div class="text-xs text-[var(--cadence-muted)]">{{ p.cadet_no }}</div></td>
+            <td><span class="badge badge-xs badge-outline">{{ p.from_rank }}</span> &rarr; <span class="badge badge-xs badge-khaki">{{ p.to_rank }}</span></td>
+            <td class="max-w-xs text-xs">{{ p.reason }}</td>
+            <td class="text-xs">{{ p.proposed_by_name }}</td>
+            <td><span class="badge badge-xs {{ 'badge-success' if p.status == 'APPROVED' else ('badge-error' if p.status == 'REJECTED' else 'badge-warning') }}">{{ p.status }}</span></td>
+            {% if can_decide %}
+            <td>
+              {% if p.status == 'PENDING' %}
+              <div class="flex gap-1">
+                <button type="button" class="btn btn-xs btn-success"
+                        hx-post="/api/promotions/{{ p.id }}/decide"
+                        hx-vals='{"decision": "APPROVED"}'
+                        hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Approve</button>
+                <button type="button" class="btn btn-xs btn-error btn-outline"
+                        hx-post="/api/promotions/{{ p.id }}/decide"
+                        hx-vals='{"decision": "REJECTED"}'
+                        hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>Reject</button>
+              </div>
+              {% else %}
+              <span class="text-xs text-[var(--cadence-muted)]">{{ p.decided_by_name or 'Decided' }}</span>
+              {% endif %}
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No promotion proposals", "Submitted promotion proposals awaiting ANO/CO approval will appear here.") }}
+    {% endif %}
+  </section>
+
+  <section class="cadence-card p-5">
+    <h2 class="text-base font-bold mb-3">Rank Eligibility Snapshot</h2>
+    {% if eligibility_rows %}
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th>Cadet</th><th>Current</th><th>Next Rank</th><th>Attendance</th><th>Latest CGPA</th><th>Exams Passed</th><th>Camps</th><th>Readiness</th></tr></thead>
+        <tbody>
+          {% for row in eligibility_rows %}
+          <tr>
+            <td><a href="/cadets/{{ row.cadet_id }}" class="link link-hover font-medium">{{ row.cadet_name }}</a></td>
+            <td><span class="badge badge-xs badge-outline">{{ row.current_rank }}</span></td>
+            <td><span class="badge badge-xs badge-khaki">{{ row.next_rank or 'Top Rank' }}</span></td>
+            <td class="font-mono">{{ row.attendance_pct }}%</td>
+            <td class="font-mono">{{ row.cgpa if row.cgpa is not none else '—' }}</td>
+            <td class="font-mono">{{ row.passed_exams }}</td>
+            <td class="font-mono">{{ row.completed_camps }}</td>
+            <td><span class="badge badge-xs {{ 'badge-success' if row.eligible_next else 'badge-ghost' }}">{{ 'Eligible' if row.eligible_next else 'In Progress' }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ render_empty("No cadets in scope", "No cadet eligibility records available.") }}
+    {% endif %}
   </section>
 </div>
+
+{% if can_propose and cadets %}
+<dialog id="promo_modal" class="modal">
+  <div class="modal-box">
+    <h3 class="font-bold text-lg mb-3">Submit Promotion Proposal</h3>
+    <form hx-post="/api/promotions" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}' class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <select name="cadet_id" class="select select-bordered select-sm w-full" required>
+        {% for cp in cadets %}
+        <option value="{{ cp.id }}">{{ cp.user.full_name if cp.user else cp.cadet_no }} ({{ cp.cadet_no }} — {{ cp.rank.value if cp.rank else 'CADET' }})</option>
+        {% endfor %}
+      </select>
+      <select name="to_rank" class="select select-bordered select-sm w-full" required>
+        {% for r in ranks %}
+        <option value="{{ r.value }}">{{ r.value }}</option>
+        {% endfor %}
+      </select>
+      <textarea name="reason" rows="3" placeholder="Justification for promotion" class="textarea textarea-bordered textarea-sm w-full" required></textarea>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('promo_modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-cadence btn-sm">Submit Proposal</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}

@@ -3,8 +3,15 @@
 {% block content %}
 <div class="container mx-auto px-4 py-6 max-w-2xl">
   <h1 class="text-2xl font-bold mb-6">Apply for Leave</h1>
-  <form class="cadence-card p-6" hx-post="/api/leave" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+  <form
+    class="cadence-card p-6"
+    hx-post="/api/leave"
+    hx-swap="none"
+    hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+    hx-on::before-request="document.getElementById('form-error-banner')?.classList.add('hidden')"
+  >
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <div id="form-error-banner" role="alert" class="alert alert-error text-sm mb-4 hidden"></div>
     <div class="grid gap-4">
       <div>
         <label class="label"><span class="label-text">From Date</span></label>

@@ -42,7 +42,7 @@
   height: 600px;
   opacity: 0.08;
   pointer-events: none;
-  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="100" r="40" fill="none" stroke="%230B2A5B" stroke-width="3"/><circle cx="100" cy="100" r="4" fill="%230B2A5B"/><g stroke="%230B2A5B" stroke-width="2">%SPOKES%</g></svg>');
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="100" r="40" fill="none" stroke="%230B2A5B" stroke-width="3"/><circle cx="100" cy="100" r="4" fill="%230B2A5B"/></svg>');
   background-repeat: no-repeat;
   background-size: contain;
 }
@@ -50,27 +50,12 @@
   .hero-fade-in { animation: none; opacity: 1; }
 }
 </style>
-<script>
-(function(){
-  let spokes = '';
-  for (let i = 0; i < 24; i++) {
-    const angle = (i * 15) * Math.PI / 180;
-    const x1 = 100 + 4 * Math.cos(angle), y1 = 100 + 4 * Math.sin(angle);
-    const x2 = 100 + 40 * Math.cos(angle), y2 = 100 + 40 * Math.sin(angle);
-    spokes += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
-  }
-  document.addEventListener('DOMContentLoaded', () => {
-    const style = document.querySelector('style');
-    if (style) style.textContent = style.textContent.replace('%SPOKES%', spokes);
-  });
-})();
-</script>
 {% endblock %}
 {% block content %}
 <div class="tricolour-bg chakra-bg flex flex-col">
   <div class="flex-1 flex flex-col items-center justify-center px-4 py-12 hero-fade-in">
     <div class="text-center max-w-2xl">
-      <img src="/static/img/ncc-logo.png" alt="NCC Logo" class="w-32 h-32 mx-auto mb-6 drop-shadow-lg" />
+      <img src="/static/img/ncc-logo.png" alt="NCC Logo" class="w-32 h-32 mx-auto mb-6 drop-shadow-lg" onerror="this.style.display='none'" />
       <h1 class="text-5xl sm:text-6xl md:text-7xl font-black text-[#0B2A5B] mb-3" style="letter-spacing: 0.08em; font-weight: 900;">CADENCE</h1>
       <p class="text-base sm:text-lg text-[#0B2A5B] font-medium mb-8 tracking-wide">Smarter Coordination. Stronger Cadet Operations.</p>
       <a href="/login" class="inline-block px-10 py-4 bg-[#0B2A5B] text-white font-semibold text-lg rounded-full shadow-lg hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200">Sign In</a>

@@ -1,8 +1,75 @@
 {% extends "base.html" %}
 {% block title %}Review Attendance — CADENCE{% endblock %}
 {% block content %}
-<div class="container mx-auto px-4 py-6 max-w-6xl">
-  <h1 class="text-2xl font-bold mb-6">Attendance Sheets Pending Review</h1>
+<div class="container mx-auto px-4 py-6 max-w-6xl space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-bold">Attendance Sheets &amp; Parades</h1>
+    {% if can_create_parade %}
+    <button
+      type="button"
+      class="btn btn-cadence btn-sm"
+      onclick="document.getElementById('create-parade-panel').classList.toggle('hidden')"
+    >
+      + Schedule Parade
+    </button>
+    {% endif %}
+  </div>
+
+  {% if can_create_parade %}
+  <section id="create-parade-panel" class="cadence-card p-5 hidden" aria-labelledby="create-parade-heading">
+    <h2 id="create-parade-heading" class="text-base font-bold mb-3">Schedule New Parade &amp; Attendance Sheet</h2>
+    <form
+      hx-post="/api/parades"
+      hx-target="#parade-create-result"
+      hx-swap="innerHTML"
+      hx-indicator="#parade-create-spinner"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+      class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <div>
+        <label for="parade-title" class="label pb-1"><span class="label-text font-medium">Parade Title</span></label>
+        <input
+          id="parade-title"
+          type="text"
+          name="title"
+          required
+          minlength="3"
+          maxlength="100"
+          placeholder="e.g., Morning Drill Parade"
+          class="input input-bordered w-full input-sm sm:input-md"
+        />
+      </div>
+      <div>
+        <label for="parade-date" class="label pb-1"><span class="label-text font-medium">Date &amp; Time</span></label>
+        <input
+          id="parade-date"
+          type="datetime-local"
+          name="date"
+          value="{{ default_parade_date | default('') }}"
+          required
+          class="input input-bordered w-full input-sm sm:input-md"
+        />
+      </div>
+      <div>
+        <label for="parade-squad" class="label pb-1"><span class="label-text font-medium">Target Squad</span></label>
+        <select id="parade-squad" name="squad_id" class="select select-bordered w-full select-sm sm:select-md">
+          {% for sq in squads | default([]) %}
+          <option value="{{ sq.id }}">{{ sq.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="md:col-span-3 flex flex-wrap items-center justify-between gap-3">
+        <div id="parade-create-result" class="flex-1" aria-live="polite"></div>
+        <button type="submit" class="btn btn-cadence btn-sm gap-2">
+          <span id="parade-create-spinner" class="loading loading-spinner loading-xs htmx-indicator"></span>
+          Create Parade &amp; Draft Sheet
+        </button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
   {% from 'components/data_table.html' import render_data_table %}
   {{ render_data_table(columns=[
     {'key': 'parade', 'label': 'Parade'},
@@ -10,6 +77,6 @@
     {'key': 'submitted_by', 'label': 'Submitted By'},
     {'key': 'status', 'label': 'Status'},
     {'key': 'actions', 'label': 'Actions', 'sortable': false}
-  ], rows=items) }}
+  ], rows=items, options={'empty_message': 'No attendance sheets found yet'}) }}
 </div>
 {% endblock %}

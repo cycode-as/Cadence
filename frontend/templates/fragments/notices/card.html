@@ -1,0 +1,29 @@
+<div id="notice-card-{{ notice.id }}" class="cadence-card p-4 mb-3 {% if not notice.read %}border-l-4 border-l-amber-500{% endif %}">
+  <div class="flex flex-wrap justify-between items-start gap-4">
+    <div class="flex-1 min-w-0">
+      <h3 class="font-semibold">{{ notice.title }}</h3>
+      <p class="text-sm text-[var(--cadence-muted)] mt-1 whitespace-pre-line">{{ notice.content }}</p>
+      {% if notice.created_at %}
+      <p class="text-xs text-[var(--cadence-muted)] mt-2">{{ notice.created_at | format_ist('%d %b %Y %H:%M IST') }}</p>
+      {% endif %}
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      {% if not notice.read %}
+      <span class="badge badge-warning badge-sm">Unread</span>
+      <button
+        type="button"
+        class="btn btn-xs btn-outline gap-1"
+        hx-post="/api/notices/{{ notice.id }}/read"
+        hx-target="#notice-card-{{ notice.id }}"
+        hx-swap="outerHTML"
+        hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'
+        hx-disabled-elt="this"
+      >
+        Mark as Read
+      </button>
+      {% else %}
+      <span class="badge badge-success badge-sm badge-outline">Read</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
