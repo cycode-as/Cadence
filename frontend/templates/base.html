@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token | default('') }}" />
-  <title>{% block title %}CADENCE — NCC Unit Management{% endblock %}</title>
+  <title>{% block title %}CADENCE Ã¢â‚¬â€ NCC Unit Management{% endblock %}</title>
 
   <!-- Prevent theme flash before Tailwind/DaisyUI load -->
   <script>
@@ -72,11 +72,8 @@
     <div class="flex flex-wrap items-center gap-2">
       <span class="badge badge-warning badge-xs font-bold">DEV MODE</span>
       <span class="opacity-85">Role Switcher:</span>
-<<<<<<< HEAD
-      {% set roles = ["CADET", "CADET_LEADER", "JUO", "ANO", "CO", "PARENT", "GUEST"] %}
-=======
-      {% set roles = ["CADET", "CADET_LEADER", "JUO", "ANO", "CO", "GUEST"] %}
->>>>>>> origin/main
+{% set roles = ["CADET", "CADET_LEADER", "JUO", "ANO", "CO", "GUEST"] %}
+
       <div class="flex flex-wrap gap-1">
         {% for r in roles %}
         <a
@@ -194,7 +191,7 @@
 
     // IST formatter helper (Section 8.0)
     window.CadenceFormatIST = function (isoUtc) {
-      if (!isoUtc) return "—";
+      if (!isoUtc) return "Ã¢â‚¬â€";
       const d = new Date(isoUtc);
       if (Number.isNaN(d.getTime())) return isoUtc;
       return new Intl.DateTimeFormat("en-IN", {
